@@ -464,7 +464,7 @@ void MainWindow::createToolBar() {
     libraryButton->setProperty("compactToolbarWidth", sidebarButtonSize + 16);
     libraryButton->setMinimumWidth(0);
     libraryButton->setMaximumWidth(QWIDGETSIZE_MAX);
-    libraryButton->setToolTip(QStringLiteral("프래그먼트·리간드 라이브러리 · 화살표: 리간드 교체·금속 복합체"));
+    libraryButton->setToolTip(QStringLiteral("fragment / 리간드 라이브러리 / 화살표: 리간드 교체와 금속 복합체"));
     toolbar->addSeparator();
     addCommonAction("MMOptimizationAction", QStringLiteral("MM 최적화"), 3);
     addCommonAction("QMOptimizationAction", QStringLiteral("xTB"), 22);

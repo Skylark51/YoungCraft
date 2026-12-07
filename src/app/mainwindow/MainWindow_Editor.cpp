@@ -180,9 +180,9 @@ void MainWindow::setupEditorControls(QGridLayout *tools) {
     layout->addWidget(new QLabel(QStringLiteral("삽입과 변형"), m_drawBar));
     auto *access = new QHBoxLayout;
     access->setSpacing(4);
-    auto *fragments = new QPushButton(QStringLiteral("프래그먼트…"), m_drawBar);
+    auto *fragments = new QPushButton(QStringLiteral("fragment…"), m_drawBar);
     fragments->setObjectName(QStringLiteral("DrawFragmentBrowserButton"));
-    fragments->setToolTip(QStringLiteral("프래그먼트를 선택해 구조에 삽입"));
+    fragments->setToolTip(QStringLiteral("fragment를 선택해 구조에 삽입"));
     auto *lab = new QPushButton(QStringLiteral("리간드…"), m_drawBar);
     lab->setObjectName(QStringLiteral("LabLigandsButton"));
     lab->setToolTip(QStringLiteral("리간드 라이브러리에서 선택해 삽입"));

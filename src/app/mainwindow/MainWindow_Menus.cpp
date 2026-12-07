@@ -135,7 +135,7 @@ void MainWindow::createMenus() {
     // Reuse the action so every menu path shows Ctrl+N without duplicate registration.
     build->addAction(findChild<QAction *>(QStringLiteral("NewStructure")));
     add(build, QStringLiteral("원자 추가"), {}, [this] { if (!m_drawingMode) newDrawingDocument(m_view->molecule()); else setStatus(QStringLiteral("빈 곳을 클릭하여 원자를 추가하세요.")); });
-    add(build, QStringLiteral("프래그먼트·리간드 라이브러리…"), {}, [this] { openFragmentBrowser(); })
+    add(build, QStringLiteral("fragment / 리간드 라이브러리…"), {}, [this] { openFragmentBrowser(); })
         ->setObjectName(QStringLiteral("InsertFragmentAction"));
     add(build, QStringLiteral("Complex 템플릿 적용..."), {}, [this] { buildLabComplex(); });
     add(bonds, QStringLiteral("결합 추가/삭제"), QKeySequence(QStringLiteral("Ctrl+B")), [this] { toggleSelectedBond(); });
