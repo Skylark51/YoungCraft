@@ -1,5 +1,6 @@
 #include "ui/SidebarButton.h"
 #include "app/MainWindow.h"
+#include "compute/RuntimeIntegrity.h"
 #include "compute/OptimizationInput.h"
 
 #include "animation/AnimationController.h"
@@ -243,6 +244,9 @@ void MainWindow::runMMOptimization(const QString &field, int steps, bool retainB
         startXtbCalculation(0,true,entries,steps);
         if(auto *xtb=findChild<XtbDialog *>())xtb->setBondRetention(retainBonds);
         return;
+    }
+    if (const auto integrity = verifyBundledRuntime(QStringLiteral("mm_runtime")); !integrity.isEmpty()) {
+        setStatus(integrity); return;
     }
     const QDir applicationDir(QCoreApplication::applicationDirPath());
     const QString bundled = applicationDir.filePath(QStringLiteral("mm_runtime/YoungcraftMM.exe"));

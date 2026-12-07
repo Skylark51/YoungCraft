@@ -1,4 +1,5 @@
 #include "compute/XtbRunner.h"
+#include "compute/RuntimeIntegrity.h"
 #include "model/MoleculeEditController.h"
 #include <QDir>
 #include <QFileInfo>
@@ -77,6 +78,7 @@ XtbRunner::XtbRunner(QObject *parent):QObject(parent) {
 XtbRunner::~XtbRunner() { if(process.state()!=QProcess::NotRunning){process.kill();process.waitForFinished(1000);} }
 bool XtbRunner::fail(const QString &message) {error=message;state=State::Failed;timer.stop();emit completed();return false;}
 bool XtbRunner::start(const Molecule &initial,const XtbOptions &o,const QString &runtime) {
+    if (const auto integrity = verifyBundledRuntime(QStringLiteral("xtb_runtime")); !integrity.isEmpty()) return fail(integrity);
     if(process.state()!=QProcess::NotRunning)return false;
     Molecule m=initial;
     if(!validateConstraints(o.constraints,m.atoms.size(),&error))return fail(error);

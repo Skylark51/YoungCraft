@@ -4,7 +4,8 @@
 [CmdletBinding()]
 param(
     [string]$PackageZip = '',
-    [string]$OutputPath = ''
+    [string]$OutputPath = '',
+    [string]$BuildDirectory = ''
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Invoke-HiddenNative.ps1')
@@ -32,12 +33,21 @@ if (-not (Test-Path -LiteralPath $compiler)) {
 }
 if (-not (Test-Path -LiteralPath $compiler)) { throw 'Windows .NET Framework C# compiler was not found.' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$stage = Join-Path ([IO.Path]::GetTempPath()) ('YoungcraftStandaloneBuild-' + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $stage | Out-Null
+# Build files stay flat in the existing project directory.
+if (-not $BuildDirectory) { $BuildDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) '.build' }
+$stage = (Resolve-Path -LiteralPath $BuildDirectory -ErrorAction Stop).Path
+$snapshot = Join-Path $stage 'standalone-build-payload.zip'
+$manifest = Join-Path $stage 'standalone-build-manifest.json'
+$hashPath = Join-Path $stage 'standalone-build.sha256'
+$temporaryExe = Join-Path $stage 'Youngcraft-Standalone.exe'
+if ($temporaryExe.Equals($OutputPath, [StringComparison]::OrdinalIgnoreCase)) { throw 'OutputPath must be outside the build file path.' }
+$publishPath = Join-Path (Split-Path -Parent $OutputPath) 'standalone-publish.tmp'
+$buildFiles = @($snapshot, $manifest, $hashPath, $temporaryExe, $publishPath)
+foreach ($file in $buildFiles) { if (Test-Path -LiteralPath $file) { throw "Build file already exists: $file" } }
+if (-not (Test-Path -LiteralPath (Split-Path -Parent $OutputPath) -PathType Container)) { throw 'Output directory must already exist.' }
 $publish = $null
 try {
     # Snapshot with read sharing only: packaging cannot rewrite our input midway.
-    $snapshot = Join-Path $stage 'payload.zip'
     $source = [IO.File]::Open($PackageZip, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
     try {
         $destination = [IO.File]::Create($snapshot)
@@ -48,7 +58,6 @@ try {
         $entries = @($archive.Entries | Where-Object { $_.FullName -ieq 'package-manifest.json' })
         if ($entries.Count -ne 1) { throw 'Portable ZIP must contain exactly one root package-manifest.json.' }
         if ($entries[0].Length -gt 32MB) { throw 'Package manifest is too large.' }
-        $manifest = Join-Path $stage 'package-manifest.json'
         $input = $entries[0].Open()
         try {
             $output = [IO.File]::Create($manifest)
@@ -59,9 +68,7 @@ try {
             throw 'Portable manifest schema 1 with a root Youngcraft.exe is required.'
         }
     } finally { $archive.Dispose() }
-    $hashPath = Join-Path $stage 'payload.sha256'
     [IO.File]::WriteAllText($hashPath, (Get-FileHash -LiteralPath $snapshot -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.Encoding]::ASCII)
-    $temporaryExe = Join-Path $stage 'Youngcraft-Standalone.exe'
     $arguments = @(
         '/nologo', '/target:winexe', '/platform:anycpu', '/optimize+',
         "/out:$temporaryExe", '/reference:System.Windows.Forms.dll',
@@ -85,8 +92,7 @@ try {
         }
         $ancestor = [IO.Path]::GetDirectoryName($ancestor)
     }
-    [IO.Directory]::CreateDirectory($parent) | Out-Null
-    $publish = Join-Path $parent ('.YoungcraftStandalone-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $publish = $publishPath
     [IO.File]::Copy($temporaryExe, $publish, $false)
     if ([IO.File]::Exists($OutputPath)) { [IO.File]::Replace($publish, $OutputPath, [NullString]::Value) }
     else { [IO.File]::Move($publish, $OutputPath) }
@@ -95,11 +101,7 @@ try {
     Write-Output "Payload SHA256: $([IO.File]::ReadAllText($hashPath))"
 } finally {
     if ($publish -and [IO.File]::Exists($publish)) { [IO.File]::Delete($publish) }
-    # Only this invocation's unique temporary build directory is removable.
-    $resolvedStage = [IO.Path]::GetFullPath($stage)
-    $temporaryRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
-    if ($resolvedStage.StartsWith($temporaryRoot, [StringComparison]::OrdinalIgnoreCase) -and
-        [IO.Path]::GetFileName($resolvedStage).StartsWith('YoungcraftStandaloneBuild-')) {
-        Remove-Item -LiteralPath $resolvedStage -Recurse -Force
+    foreach ($file in @($snapshot, $manifest, $hashPath, $temporaryExe)) {
+        if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force }
     }
 }

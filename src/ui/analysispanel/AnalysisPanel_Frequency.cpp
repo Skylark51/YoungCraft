@@ -146,7 +146,7 @@ QWidget *AnalysisPanel::makeFrequencyTab() {
 
 double AnalysisPanel::frequencyAmplitude() const { return m_amplitude?m_amplitude->value():.5; }
 double AnalysisPanel::frequencyCycleTime() const { return m_cycleTime?m_cycleTime->value():2; }
-bool AnalysisPanel::recountBondsEnabled() const { return m_recountBonds&&m_recountBonds->isChecked(); }
+bool AnalysisPanel::recountBondsEnabled() const { return !m_recountBonds || m_recountBonds->isChecked(); }
 bool AnalysisPanel::scaledVectorsEnabled() const { return m_scaledVectors&&m_scaledVectors->isChecked(); }
 
 void AnalysisPanel::updateFrequencyPage(int first) {
@@ -163,6 +163,7 @@ void AnalysisPanel::updateFrequencyPage(int first) {
 }
 
 void AnalysisPanel::fillFrequencyList() {
+    if (!m_frequencyList) return;
     const QSignalBlocker listBlock(m_frequencyList),tableBlock(m_frequencyDetailsTable);
     m_frequencyList->clear();m_frequencyDetailsTable->setRowCount(int(m_data.frequencies.size()));
     const auto annotations=frequencyAnnotations(m_data);
@@ -188,7 +189,8 @@ void AnalysisPanel::fillFrequencyList() {
 }
 
 void AnalysisPanel::setCurrentFrequency(int index) {
-    if(!m_frequencyList||index<0||index>=m_data.frequencies.size())return;
+    if(index<0||index>=m_data.frequencies.size())return;
+    ensureTabCreated(1);
     const QSignalBlocker listBlock(m_frequencyList),tableBlock(m_frequencyDetailsTable);
     if(index<m_frequencyPage||index>=m_frequencyPage+frequencyPageSize)updateFrequencyPage(index);
     m_frequencyList->setCurrentRow(index);m_frequencyDetailsTable->selectRow(index);

@@ -4,7 +4,10 @@
 
 #include <QListWidget>
 #include <QPointF>
+#include <QPointer>
 #include <QTabWidget>
+
+#include <array>
 
 class QDialog;
 class QDoubleSpinBox;
@@ -81,11 +84,13 @@ signals:
                               const QVector<QPointF> &sticks,
                               const QString &summary);
     void tddftStateInfoChanged(const QString &summary);
+    void tddftStateSelected(int row);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    void ensureTabCreated(int index);
     QWidget *makeGeometryTab();
     QWidget *makeFrequencyTab();
     QWidget *makeScanTab();
@@ -105,6 +110,11 @@ private:
     void fillOrbitals();
 
     CalculationData m_data;
+    Molecule m_coordinateMolecule;
+    QPointer<MoleculeView> m_orbitalView;
+    std::array<bool, 8> m_tabCreated{};
+    int m_currentScanPoint = -1;
+    int m_currentIrcPoint = -1;
     QTabWidget *m_tabs = nullptr;
     QListWidget *m_frameList = nullptr;
     QListWidget *m_frequencyList = nullptr;

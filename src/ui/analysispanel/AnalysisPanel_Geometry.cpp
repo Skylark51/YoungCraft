@@ -161,24 +161,31 @@ void AnalysisPanel::fillFrameList() {
 
 void AnalysisPanel::setCurrentFrame(int index) {
     if(m_scanResults)m_scanResults->setSelectedFrame(index);
+    m_currentIrcPoint = -1;
+    for (int i = 0; i < m_data.ircPoints.size(); ++i)
+        if (m_data.ircPoints[i].frameIndex == index) { m_currentIrcPoint = i; break; }
     if (m_ircList && m_ircPlot) {
-        int irc = -1;
-        for (int i = 0; i < m_data.ircPoints.size(); ++i)
-            if (m_data.ircPoints[i].frameIndex == index) { irc = i; break; }
         const QSignalBlocker blocker(m_ircList);
-        m_ircList->setCurrentRow(irc);
-        m_ircPlot->setSelectedPoint(irc);
+        m_ircList->setCurrentRow(m_currentIrcPoint);
+        m_ircPlot->setSelectedPoint(m_currentIrcPoint);
     }
     int scan = -1;
     for (int i = 0; i < m_data.scanPoints.size(); ++i)
         if (m_data.scanPoints[i].frameIndex == index ||
             m_data.scanPoints[i].optimizationFrames.contains(index)) { scan = i; break; }
-    if (scan >= 0) setCurrentScanPoint(scan);
+    m_currentScanPoint = scan;
+    if (scan >= 0 && m_scanList) setCurrentScanPoint(scan);
 
     if (!m_frameList || index < 0 || index >= m_frameList->count()) return;
     const QSignalBlocker listBlocker(m_frameList), sliderBlocker(m_frameSlider);
     m_frameList->setCurrentRow(index);
     m_frameSlider->setValue(index);
+    Molecule molecule = m_data.molecule;
+    const auto &coordinates = m_data.frames[index].coordinates;
+    if (coordinates.size() == molecule.atoms.size()) {
+        for (int i = 0; i < molecule.atoms.size(); ++i) molecule.atoms[i].position = coordinates[i];
+        setCoordinateMolecule(molecule);
+    }
     int point = m_energyFrames.indexOf(index);
 
     m_framePlot->setSelectedPoint(point);

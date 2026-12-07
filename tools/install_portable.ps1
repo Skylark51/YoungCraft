@@ -20,12 +20,9 @@ $executable = Join-Path $Destination 'Youngcraft.exe'
 if (Get-Process Youngcraft -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $executable }) {
     throw 'Close the installed Youngcraft before replacing its files.'
 }
-$stage = $Destination + '.staging-' + [Guid]::NewGuid().ToString('N')
-New-Item -ItemType Directory -Path $stage -Force | Out-Null
-Get-ChildItem -LiteralPath $Source -Force | Copy-Item -Destination $stage -Recurse -Force
-if (-not (Test-Path -LiteralPath (Join-Path $stage 'Youngcraft.exe'))) { throw 'Package has no Youngcraft.exe.' }
-# Carry forward user data without replacing unchanged bundled fragments with
-# their older versions. Keep the entire previous installation as a backup too.
+if (-not (Test-Path -LiteralPath $Destination -PathType Container)) { throw 'The designated installation directory must already exist.' }
+$preserve = @{}
+# Preserve user data in place; update only package files in existing directories.
 if (Test-Path -LiteralPath $Destination) {
     $previousHashes = @{}
     $previousManifest = Join-Path $Destination 'package-manifest.json'
@@ -34,25 +31,26 @@ if (Test-Path -LiteralPath $Destination) {
         foreach ($entry in $previous.files) { $previousHashes[[string]$entry.path] = [string]$entry.sha256 }
     }
     $server = Join-Path $Destination 'youngcraft-server.json'
-    if (Test-Path -LiteralPath $server) { Copy-Item -LiteralPath $server -Destination (Join-Path $stage 'youngcraft-server.json') -Force }
+    if (Test-Path -LiteralPath $server) { $preserve['youngcraft-server.json'] = $true }
     $fragments = Join-Path $Destination 'lab_fragments'
     if (Test-Path -LiteralPath $fragments) {
         foreach ($file in Get-ChildItem -LiteralPath $fragments -Recurse -File) {
             $relative = $file.FullName.Substring($Destination.Length + 1).Replace('\', '/')
             if ($previousHashes.ContainsKey($relative) -and (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -eq $previousHashes[$relative]) { continue }
-            $targetFile = Join-Path $stage $relative
-            New-Item -ItemType Directory -Path (Split-Path -Parent $targetFile) -Force | Out-Null
-            Copy-Item -LiteralPath $file.FullName -Destination $targetFile -Force
+            $preserve[$relative] = $true
         }
     }
 }
-$backup = $Destination + '.backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
-if (Test-Path -LiteralPath $Destination) { Move-Item -LiteralPath $Destination -Destination $backup }
-try { Move-Item -LiteralPath $stage -Destination $Destination }
-catch {
-    if (Test-Path -LiteralPath $backup) { Move-Item -LiteralPath $backup -Destination $Destination }
-    throw
+foreach ($entry in $manifest.files) {
+    $target = [IO.Path]::GetFullPath((Join-Path $Destination $entry.path))
+    if (-not $target.StartsWith($Destination + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid installation path.' }
+    if (-not (Test-Path -LiteralPath (Split-Path -Parent $target) -PathType Container)) { throw "Existing installation directory required: $target" }
 }
+foreach ($entry in $manifest.files) {
+    if ($preserve.ContainsKey([string]$entry.path)) { continue }
+    Copy-Item -LiteralPath (Join-Path $Source $entry.path) -Destination (Join-Path $Destination $entry.path) -Force
+}
+Copy-Item -LiteralPath (Join-Path $Source 'package-manifest.json') -Destination (Join-Path $Destination 'package-manifest.json') -Force
 $desktop = [Environment]::GetFolderPath('Desktop')
 $shell = New-Object -ComObject WScript.Shell
 $shortcutPaths = @(Get-ChildItem -LiteralPath $desktop -Filter '*.lnk' |

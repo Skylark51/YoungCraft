@@ -98,7 +98,7 @@ jobs:
       - name: Package optimized portable ZIP
         shell: powershell
         run: |
-          & powershell -NoProfile -ExecutionPolicy Bypass -File tools/package_portable.ps1 -Python python
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools/package_portable.ps1 -Python python -InitializeCiPackageDirectories
           if ($LASTEXITCODE -ne 0) { throw 'Portable packaging failed' }
       - name: Verify offline portable calculations
         shell: powershell

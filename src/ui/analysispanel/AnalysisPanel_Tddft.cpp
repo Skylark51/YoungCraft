@@ -103,11 +103,12 @@ QWidget *AnalysisPanel::makeTddftTab() {
     connect(m_normalizeSpectrum, &QCheckBox::toggled, this, [this] { fillTddft(); });
     connect(m_showSpectrumSticks, &QCheckBox::toggled, this, [this] { fillTddft(); });
     connect(m_tddftTable, &QTableWidget::currentCellChanged, this,
-            [this]{updateTddftSelection();});
+            [this](int row){updateTddftSelection(); emit tddftStateSelected(row);});
     return page;
 }
 
 void AnalysisPanel::fillTddft() {
+    if (!m_tddftTable) return;
     const int selectedRow = m_tddftTable->currentRow();
     const QSignalBlocker blocker(m_tddftTable);
     m_tddftTable->setRowCount(0);
@@ -202,6 +203,7 @@ void AnalysisPanel::updateTddftSelection() {
 }
 
 void AnalysisPanel::showTransitionAnalysis(int row) {
+    ensureTabCreated(4);
     if(row<0)row=qMax(0,m_tddftTable->currentRow());
     if(row>=m_data.excitedStates.size())return;
     auto *dialog=new TransitionAnalysisDialog(m_data,row,this);

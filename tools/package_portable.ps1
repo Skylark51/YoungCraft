@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [string]$ProjectRoot = '',
     [string]$BuildDir = '',
@@ -8,7 +8,8 @@ param(
     [string]$Python = 'python',
     [string]$MmRuntimeDir = '',
     [string]$ApplicationPath = '',
-    [switch]$ReuseMmRuntime
+    [switch]$ReuseMmRuntime,
+    [switch]$InitializeCiPackageDirectories
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,6 +23,23 @@ if ([string]::IsNullOrWhiteSpace($ZipPath)) { $ZipPath = Join-Path $ProjectRoot 
 if ([string]::IsNullOrWhiteSpace($StandalonePath)) { $StandalonePath = Join-Path $ProjectRoot 'Youngcraft-Standalone.exe' }
 $expectedDist = [IO.Path]::GetFullPath((Join-Path $ProjectRoot 'dist'))
 $actualDist = [IO.Path]::GetFullPath($DistDir)
+if ($InitializeCiPackageDirectories) {
+    if ($env:GITHUB_ACTIONS -cne 'true' -or -not $env:GITHUB_WORKSPACE -or $env:RUNNER_OS -ne 'Windows' -or
+        -not $ProjectRoot.Equals([IO.Path]::GetFullPath($env:GITHUB_WORKSPACE), [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Package directory initialization is allowed only in the GitHub Windows workspace.'
+    }
+}
+function Assert-YoungcraftPackageDirectory([string]$Path) {
+    $absolute = [IO.Path]::GetFullPath($Path)
+    if (-not $absolute.Equals($actualDist, [StringComparison]::OrdinalIgnoreCase) -and
+        -not $absolute.StartsWith($actualDist + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Package directory is outside dist: $absolute"
+    }
+    if (Test-Path -LiteralPath $absolute -PathType Container) { return }
+    if (-not $InitializeCiPackageDirectories) { throw "Existing package directory required: $absolute" }
+    # User approval is limited to standard distribution folders on GitHub CI.
+    [void][IO.Directory]::CreateDirectory($absolute)
+}
 if (-not $actualDist.Equals($expectedDist, [StringComparison]::OrdinalIgnoreCase)) {
     throw "배포 대상은 프로젝트의 dist 폴더여야 합니다: $actualDist"
 }
@@ -61,10 +79,27 @@ if (-not (Test-Path -LiteralPath (Join-Path $mmSource 'YoungcraftMM.exe'))) {
     throw "MM worker가 없습니다: $mmSource"
 }
 
-# windeployqt is more reliable with an ASCII-only staging path than with this
-# project's Unicode path. Copy the fully deployed result back into dist.
-$stage = Join-Path $env:TEMP ('YoungcraftPortable-' + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $stage -Force | Out-Null
+# Refresh the designated existing distribution in place. Never create staging
+# or backup directories; copy runtime files only into existing directories.
+$stage = $actualDist
+Assert-YoungcraftPackageDirectory $stage
+if ($InitializeCiPackageDirectories) {
+    foreach ($name in @('generic','imageformats','networkinformation','platforms','styles','tls','iconengines','resources','licenses')) {
+        Assert-YoungcraftPackageDirectory (Join-Path $stage $name)
+    }
+}
+function Copy-YoungcraftRuntimeTree([string]$SourceRoot, [string]$TargetRoot) {
+    Assert-YoungcraftPackageDirectory $TargetRoot
+    foreach ($file in Get-ChildItem -LiteralPath $SourceRoot -Recurse -File) {
+        $relative = $file.FullName.Substring($SourceRoot.TrimEnd('\').Length + 1)
+        $target = Join-Path $TargetRoot $relative
+        Assert-YoungcraftPackageDirectory (Split-Path -Parent $target)
+    }
+    foreach ($file in Get-ChildItem -LiteralPath $SourceRoot -Recurse -File) {
+        $relative = $file.FullName.Substring($SourceRoot.TrimEnd('\').Length + 1)
+        Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $TargetRoot $relative) -Force
+    }
+}
 try {
     Copy-Item -LiteralPath $application -Destination (Join-Path $stage 'Youngcraft.exe') -Force
     $askpass = Join-Path (Split-Path -Parent $application) 'YoungcraftSshAskpass.exe'
@@ -88,7 +123,7 @@ try {
     $crtDirectory = $crtDirectories | Sort-Object FullName -Descending | Select-Object -First 1
     if (-not $crtDirectory) { throw 'Microsoft.VC143.CRT redistributables were not found.' }
     Get-ChildItem -LiteralPath $crtDirectory.FullName -Filter '*.dll' | Copy-Item -Destination $stage -Force
-    Copy-Item -LiteralPath $mmSource -Destination (Join-Path $stage 'mm_runtime') -Recurse -Force
+    Copy-YoungcraftRuntimeTree $mmSource (Join-Path $stage 'mm_runtime')
     $xtbSource = Join-Path $ProjectRoot 'xtb_runtime'
     # Retain both engines: their gradients and optimization results differ.
     # Only source archives and build artifacts are unnecessary at runtime.
@@ -98,20 +133,22 @@ try {
     # Only runtime files are required. Source tarballs under sources/ and
     # xtb-source-*.tar.gz are retained in the source tree for license compliance.
     $xtbDest = Join-Path $stage 'xtb_runtime'
-    New-Item -ItemType Directory -Path $xtbDest -Force | Out-Null
+    Assert-YoungcraftPackageDirectory $xtbDest
     foreach ($item in @('xtb.exe', 'libiomp5md.dll', 'share', 'licenses', 'RUNTIME.txt', 'gfnff/xtb.exe', 'gfnff/libopenblas.dll', 'gfnff/libgcc_s_seh-1.dll', 'gfnff/libgfortran-5.dll', 'gfnff/libquadmath-0.dll', 'gfnff/libgomp-1.dll', 'gfnff/libwinpthread-1.dll', 'gfnff/licenses', 'gfnff/RUNTIME.md')) {
         $source = Join-Path $xtbSource $item
         if (-not (Test-Path -LiteralPath $source)) { throw "xTB runtime 구성요소 누락: $item" }
         $destination = Join-Path $xtbDest $item
-        New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
-        Copy-Item -LiteralPath $source -Destination $destination -Recurse -Force
+        if (Test-Path -LiteralPath $source -PathType Container) { Copy-YoungcraftRuntimeTree $source $destination }
+        else {
+            Assert-YoungcraftPackageDirectory (Split-Path -Parent $destination)
+            Copy-Item -LiteralPath $source -Destination $destination -Force
+        }
     }
-    Copy-Item -LiteralPath (Join-Path $ProjectRoot 'lab_fragments') -Destination (Join-Path $stage 'lab_fragments') -Recurse -Force
+    Copy-YoungcraftRuntimeTree (Join-Path $ProjectRoot 'lab_fragments') (Join-Path $stage 'lab_fragments')
     Copy-Item -LiteralPath (Join-Path $ProjectRoot 'README.md') -Destination (Join-Path $stage 'README.md') -Force
-    New-Item -ItemType Directory -Path (Join-Path $stage 'resources') -Force | Out-Null
     # Built-in fragments are already embedded by resources/fragments.qrc.
     $licenses = Join-Path $stage 'licenses'
-    New-Item -ItemType Directory -Path $licenses -Force | Out-Null
+    if (-not (Test-Path -LiteralPath $licenses -PathType Container)) { throw 'Existing license directory required.' }
     Copy-Item -LiteralPath (Join-Path $ProjectRoot 'licenses/Avogadro-fragments-BSD-3-Clause.txt') -Destination $licenses -Force
     Copy-Item -LiteralPath (Join-Path $ProjectRoot 'third_party/gemmi/LICENSE.txt') -Destination (Join-Path $licenses 'Gemmi-MPL-2.0.txt') -Force
     Copy-Item -LiteralPath (Join-Path $ProjectRoot 'third_party/gemmi/include/gemmi/third_party/tao/LICENSE') -Destination (Join-Path $licenses 'PEGTL-MIT.txt') -Force
@@ -119,27 +156,14 @@ try {
 
     # The patcher verifies the payload before touching any installed files.
     # Paths in the manifest are normalized to '/' separators.
-    $fileRecords = @(Get-YoungcraftPortableFileRecords -Root $stage)
+    $fileRecords = @(Get-YoungcraftPortableFileRecords -Root $stage | Where-Object { $_.path -ne 'package-manifest.json' })
     $packageInfo = [ordered]@{ schema = 1; files = $fileRecords }
     $packageInfo | ConvertTo-Json -Depth 5 |
         Set-Content -LiteralPath (Join-Path $stage 'package-manifest.json') -Encoding UTF8
 
-    if (Test-Path -LiteralPath $actualDist) {
-        $resolved = (Resolve-Path -LiteralPath $actualDist).Path
-        if (-not $resolved.Equals($expectedDist, [StringComparison]::OrdinalIgnoreCase)) {
-            throw "dist 삭제 대상 경로가 예상과 다릅니다: $resolved"
-        }
-        Remove-Item -LiteralPath $resolved -Recurse -Force
-    }
-    New-Item -ItemType Directory -Path $actualDist -Force | Out-Null
-    Get-ChildItem -LiteralPath $stage -Force | Copy-Item -Destination $actualDist -Recurse -Force
     Compress-Archive -Path (Join-Path $actualDist '*') -DestinationPath $ZipPath -CompressionLevel Optimal -Force
 } finally {
-    $resolvedStage = (Resolve-Path -LiteralPath $stage -ErrorAction SilentlyContinue).Path
-    $tempRoot = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\') + '\'
-    if ($resolvedStage -and $resolvedStage.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) {
-        Remove-Item -LiteralPath $resolvedStage -Recurse -Force
-    }
+    # The existing distribution directory remains in place.
 }
 
 $worker = Join-Path $actualDist 'mm_runtime/YoungcraftMM.exe'
@@ -148,4 +172,4 @@ Write-Host "portable 완료: $actualDist"
 Write-Host "MM worker: $worker"
 Write-Host "xTB runtime: $(Join-Path $actualDist 'xtb_runtime/xtb.exe')"
 Write-Host "ZIP: $ZipPath"
-& (Join-Path $PSScriptRoot 'create_standalone.ps1') -PackageZip $ZipPath -OutputPath $StandalonePath
+& (Join-Path $PSScriptRoot 'create_standalone.ps1') -PackageZip $ZipPath -OutputPath $StandalonePath -BuildDirectory $BuildDir
