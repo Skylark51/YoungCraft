@@ -84,6 +84,18 @@ internal static class YoungcraftStandalone
             string manifestHash = HashBytes(manifestBytes);
             Dictionary<string, FileRecord> records = ReadManifest(manifestBytes);
             string cache = Path.Combine(root, payloadHash);
+            // Reuse the installed copy only when its manifest matches this payload.
+            string installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Youngcraft Portable");
+            if (!headless && Directory.Exists(installed) && File.Exists(Path.Combine(installed, ManifestName)))
+            {
+                CheckPath(installed);
+                if (EqualHash(HashFile(Path.Combine(installed, ManifestName)), manifestHash))
+                {
+                    VerifyCache(installed, manifestHash, records, false, true);
+                    Launch(installed, forwarded, callerDirectory, manifestHash);
+                    return 0;
+                }
+            }
             EnsureDirectory(root);
             string lockPath = Path.Combine(root, ".standalone.lock");
             CheckPath(lockPath);
@@ -98,7 +110,7 @@ internal static class YoungcraftStandalone
                     extracted = true;
                 }
                 // Extract already checks every pristine file before publishing the cache.
-                if (!extracted) VerifyCache(cache, manifestHash, records, false);
+                if (!extracted) VerifyCache(cache, manifestHash, records, false, !headless);
                 // Verification alone never migrates data or updates version metadata.
                 if (!verifyOnly) MigrateCustomizations(root, cache, payloadHash, manifestHash, records);
             }
@@ -107,12 +119,7 @@ internal static class YoungcraftStandalone
                 Console.Out.WriteLine(cache);
                 return 0;
             }
-            var info = new ProcessStartInfo(Path.Combine(cache, "Youngcraft.exe"), JoinArguments(forwarded));
-            info.UseShellExecute = false;
-            // Qt resolves file arguments relative to cwd; runtimes use applicationDirPath.
-            info.WorkingDirectory = callerDirectory;
-            using (Process child = Process.Start(info))
-                if (child == null) throw new IOException("Could not start the cached Youngcraft.exe.");
+            Launch(cache, forwarded, callerDirectory, manifestHash);
             return 0;
         }
         catch (Exception error)
@@ -122,6 +129,17 @@ internal static class YoungcraftStandalone
             else MessageBox.Show(message, "Youngcraft", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
+    }
+
+    private static void Launch(string directory, List<string> arguments, string callerDirectory, string manifestHash)
+    {
+        var info = new ProcessStartInfo(Path.Combine(directory, "Youngcraft.exe"), JoinArguments(arguments));
+        info.UseShellExecute = false;
+        // Qt resolves file arguments relative to cwd; runtimes use applicationDirPath.
+        info.WorkingDirectory = callerDirectory;
+        info.EnvironmentVariables["YOUNGCRAFT_MANIFEST_SHA256"] = manifestHash;
+        using (Process child = Process.Start(info))
+            if (child == null) throw new IOException("Could not start Youngcraft.exe.");
     }
 
     private static Stream Resource(string name)
@@ -321,7 +339,7 @@ internal static class YoungcraftStandalone
         return path.Equals("youngcraft-server.json", StringComparison.OrdinalIgnoreCase) ||
             (path.StartsWith("lab_fragments/", StringComparison.OrdinalIgnoreCase) && path.EndsWith(".cjson", StringComparison.OrdinalIgnoreCase));
     }
-    private static void VerifyCache(string cache, string manifestHash, Dictionary<string, FileRecord> records, bool pristine)
+    private static void VerifyCache(string cache, string manifestHash, Dictionary<string, FileRecord> records, bool pristine, bool startupOnly = false)
     {
         if (!EqualHash(HashFile(Destination(cache, ManifestName)), manifestHash)) throw new InvalidDataException("Cached manifest SHA256 mismatch: " + cache);
         foreach (FileRecord record in records.Values)
@@ -329,6 +347,9 @@ internal static class YoungcraftStandalone
             string path = Destination(cache, record.path);
             // These are data files the user may intentionally edit, never executables.
             if (!pristine && IsUserFile(record.path)) continue;
+            // The application verifies bundled engines immediately before use.
+            if (startupOnly && (record.path.StartsWith("mm_runtime/", StringComparison.OrdinalIgnoreCase) ||
+                                record.path.StartsWith("xtb_runtime/", StringComparison.OrdinalIgnoreCase))) continue;
             if (!File.Exists(path) || new FileInfo(path).Length != record.size || !EqualHash(HashFile(path), record.sha256))
                 throw new InvalidDataException("Cached file SHA256 mismatch: " + path + ". Cache preserved; use a different --youngcraft-cache-root to extract a fresh copy.");
         }

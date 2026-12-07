@@ -1,10 +1,8 @@
 #pragma once
 #include "settings/AppPattern.h"
 #include <QApplication>
-#include <QElapsedTimer>
 #include <QFontMetricsF>
 #include <QPointer>
-#include <QPropertyAnimation>
 #include <QScreen>
 #include <QSettings>
 #include <QSplashScreen>
@@ -20,6 +18,9 @@ public:
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_QuitOnClose,false);
     }
+    void showWhilePreparing() {
+        QTimer::singleShot(200,this,[this]{if(!finishRequested)show();});
+    }
     void finishWhenReady(QWidget *mainWindow, std::function<void()> onReady = {}) {
         readyWindow=mainWindow;
         readyCallback=std::move(onReady);
@@ -27,35 +28,18 @@ public:
         scheduleFinish();
     }
 protected:
-    void mousePressEvent(QMouseEvent *) override {} // Preserve the startup interval on click.
-    void paintEvent(QPaintEvent *event) override {
-        QSplashScreen::paintEvent(event);
-        // Start the interval only after the logo has actually been painted.
-        if(!firstPaint.isValid())firstPaint.start();
-        scheduleFinish();
-    }
+    void mousePressEvent(QMouseEvent *) override {}
 private:
-    static constexpr int splashDurationMs=500;
-    static constexpr int fadeDurationMs=100;
-    QElapsedTimer firstPaint;
     QPointer<QWidget> readyWindow;
     std::function<void()> readyCallback;
     bool finishRequested=false;
     bool finishScheduled=false;
     void scheduleFinish() {
-        if(!finishRequested || finishScheduled || !firstPaint.isValid())return;
+        if(!finishRequested || finishScheduled)return;
         finishScheduled=true;
-        // Workspace construction counts toward the interval; preserve a visible fade.
-        const int waitMs=int(qMax<qint64>(0,splashDurationMs-fadeDurationMs-firstPaint.elapsed()));
-        QTimer::singleShot(waitMs,Qt::PreciseTimer,this,[this]{
-            if(!readyWindow || !isVisible()){hide();return;}
-            auto *fade=new QPropertyAnimation(this,"windowOpacity",this);
-            fade->setDuration(fadeDurationMs);fade->setStartValue(1.0);fade->setEndValue(0.0);
-            connect(fade,&QPropertyAnimation::finished,this,[this]{
-                if(readyWindow){readyWindow->show();finish(readyWindow);if(readyCallback)readyCallback();}
-                else hide();
-            });
-            fade->start(QAbstractAnimation::DeleteWhenStopped);
+        QTimer::singleShot(0,this,[this]{
+            if(readyWindow){readyWindow->show();if(isVisible())finish(readyWindow);if(readyCallback)readyCallback();}
+            else hide();
         });
     }
     static QPixmap artwork() {

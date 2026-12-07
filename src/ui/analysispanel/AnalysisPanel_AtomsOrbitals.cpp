@@ -1,5 +1,6 @@
 #include "ui/OrbitalStudyWidget.h"
 #include "ui/AnalysisPanel.h"
+#include "render/MoleculeView.h"
 #include "ui/SidebarButton.h"
 #include "ui/SidebarFlowLayout.h"
 #include "compute/OrbitalDiagnostics.h"
@@ -142,11 +143,16 @@ QWidget *AnalysisPanel::makeOrbitalsTab() {
     });
     connect(m_orbitalStudy, &OrbitalStudyWidget::openRequested, this, &AnalysisPanel::orbitalFileRequested);
     connect(m_orbitalStudy, &OrbitalStudyWidget::surfaceStyleChanged, this, &AnalysisPanel::orbitalStyleChanged);
+    m_orbitalStudy->setView(m_orbitalView.data());
     return page;
 }
-void AnalysisPanel::setOrbitalView(MoleculeView *view) { m_orbitalStudy->setView(view); }
+void AnalysisPanel::setOrbitalView(MoleculeView *view) {
+    m_orbitalView = view;
+    if (m_orbitalStudy) m_orbitalStudy->setView(view);
+}
 
 void AnalysisPanel::fillAtoms() {
+    if (!m_atomTable) return;
     m_atomTable->setRowCount(0);
     for (const Atom &atom : m_data.molecule.atoms) {
         const int row = m_atomTable->rowCount();
@@ -161,6 +167,6 @@ void AnalysisPanel::fillAtoms() {
     }
 }
 
-void AnalysisPanel::fillOrbitals() { m_orbitalStudy->setData(m_data); }
+void AnalysisPanel::fillOrbitals() { if (m_orbitalStudy) m_orbitalStudy->setData(m_data); }
 
 } // namespace youngcraft

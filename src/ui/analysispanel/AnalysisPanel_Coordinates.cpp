@@ -33,6 +33,7 @@ namespace youngcraft {
 bool AnalysisPanel::coordinateViewActive() const { return m_tabs && m_tabs->currentIndex() == m_coordinateTabIndex; }
 
 void AnalysisPanel::setCoordinateMolecule(const Molecule &molecule) {
+    m_coordinateMolecule = molecule;
     if (!m_coordinateText || !m_coordinateTitle) return;
     m_coordinateTitle->setText(molecule.title.isEmpty() ? QStringLiteral("현재 구조") : molecule.title);
     QString text = QStringLiteral("번호  원소               X               Y               Z\n");

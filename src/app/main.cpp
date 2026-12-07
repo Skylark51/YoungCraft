@@ -59,11 +59,8 @@ int main(int argc, char *argv[]) {
     QVector<QPair<QStringList,bool>> pendingRequests;
     instance.openRequested=[&pendingRequests](const QStringList &requested,bool separate){pendingRequests.push_back({requested,separate});};
     youngcraft::StartupSplash splash;
-    splash.show();
-    // Paint the splash before constructing the workspace and renderer.
-    application.processEvents(QEventLoop::ExcludeUserInputEvents);
+    splash.showWhilePreparing();
     youngcraft::GaussianRemoteSettings::initializeDefaults();
-    youngcraft::GaussianConnection::instance()->connectNow();
     auto *initial = new youngcraft::MainWindow;
     initial->setAttribute(Qt::WA_DeleteOnClose);
     QPointer<youngcraft::MainWindow> lastWindow(initial);
@@ -88,6 +85,7 @@ int main(int argc, char *argv[]) {
     };
     splash.finishWhenReady(initial, [initial, paths, &startupReady, &pendingRequests, &instance] {
         startupReady = true;
+        QTimer::singleShot(0, initial, [] { youngcraft::GaussianConnection::instance()->connectNow(); });
         // Show the receiving window before parsing initial arguments.
         QTimer::singleShot(0, initial, [initial, paths, &pendingRequests, &instance] {
             for (const auto &path : paths) initial->openFile(path);

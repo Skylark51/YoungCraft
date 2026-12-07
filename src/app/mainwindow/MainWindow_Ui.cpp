@@ -792,8 +792,7 @@ void MainWindow::connectDocumentUi() {
     m_documentConnections.push_back(connect(m_analysis, &AnalysisPanel::workspaceModeRequested, this, [this](bool tddft) {
         m_workspace->setCurrentWidget(tddft ? m_tddftWorkspace : m_moleculeWorkspace);
     }));
-    if(auto *states=m_analysis->findChild<QTableWidget*>("TddftStatesTable"))
-        m_documentConnections.push_back(connect(states,&QTableWidget::currentCellChanged,this,[this](int row,int,int,int){
+    m_documentConnections.push_back(connect(m_analysis,&AnalysisPanel::tddftStateSelected,this,[this](int row){
             m_tddftWorkspacePlot->setSelectedPoint(row);
             if (row < 0 || row >= m_data.excitedStates.size()) return;
             const int frame = m_data.excitedStates[row].frameIndex;

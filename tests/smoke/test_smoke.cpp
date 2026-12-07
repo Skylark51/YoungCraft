@@ -1,6 +1,7 @@
 #include <QTextBrowser>
 #include <QScreen>
 #include "compute/GaussianConnection.h"
+#include "compute/RuntimeIntegrity.h"
 #include "analysis/AnalysisEngine.h"
 #include "analysis/TransitionAnalysis.h"
 #include "io/OrcaParser.h"
@@ -115,6 +116,9 @@ static QToolButton *toolButtonForAction(QWidget *parent, QAction *action) {
 class SmokeTest final : public QObject {
     Q_OBJECT
 private slots:
+    void bundledRuntimeChecksBeforeUse();
+    void analysisTabsCreateOnDemandWithLatestData();
+    void deferredOrbitalViewBindings();
     void uxPublicCalculationFiles();
     void uxCompleteImageSave();
     void uxAnalysisClickMeasurements();
@@ -644,6 +648,9 @@ void SmokeTest::linkedIrcAndTddftGeometrySelection() {
     b.state = 2; b.wavelengthNm = 300; b.oscillatorStrength = 0.2; b.frameIndex = 1;
     window.m_data.excitedStates = {a, b};
     window.m_analysis->setData(window.m_data);
+    QVERIFY(!window.m_analysis->findChild<QTableWidget*>("TddftStatesTable"));
+    window.m_analysis->setCurrentTab(3);
+    window.m_analysis->setCurrentTab(4);
     auto *irc = window.m_analysis->findChild<PlotWidget*>("IrcEnergyPlot");
     auto *list = window.m_analysis->findChild<QListWidget*>("IrcPointList");
     auto *states = window.m_analysis->findChild<QTableWidget*>("TddftStatesTable");
@@ -689,7 +696,19 @@ void SmokeTest::linkedIrcAndTddftGeometrySelection() {
     QCOMPARE(irc->selectedPoint(), 2);
     QCOMPARE(window.m_currentFrame, 1);
     QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("대응 구조 없음")));
-
+    // Rebinding a document must keep the panel signal connected exactly once.
+    const int originalDocument = window.m_documentTabs->currentIndex();
+    auto *analysis = window.m_analysis;
+    window.newDrawingDocument(molecule);
+    QVERIFY(!window.m_analysis->findChild<QTableWidget*>("TddftStatesTable"));
+    window.m_documentTabs->setCurrentIndex(originalDocument);
+    QCOMPARE(window.m_analysis, analysis);
+    QSignalSpy requested(analysis, &AnalysisPanel::tddftStateSelected);
+    states->setCurrentCell(0, 0);
+    QCOMPARE(requested.count(), 1);
+    QCOMPARE(window.m_tddftWorkspacePlot->selectedPoint(), 0);
+    QCOMPARE(window.m_currentFrame, 0);
+    QCOMPARE(window.m_view->molecule().atoms[0].position, first.coordinates[0]);
 }
 
 void SmokeTest::discreteSpectrumSelection() {
@@ -1525,6 +1544,7 @@ void SmokeTest::copiesTsAnimation() {
     window->newDrawingDocument(molecule);
     window->setDrawingMode(false);
     QApplication::clipboard()->setText("unchanged clipboard");
+    window->m_analysis->setCurrentTab(1);
     auto *button = window->m_analysis->findChild<QPushButton *>("CopyFrequencyAnimation");
     QVERIFY(button);
     if (scenario == 3) {
@@ -3084,22 +3104,20 @@ void SmokeTest::startupSplashShowsAndCloses() {
     QWidget ready;QElapsedTimer elapsed;elapsed.start();bool completed=false;
     splash.finishWhenReady(&ready,[&]{completed=true;});
     QTest::mouseClick(&splash,Qt::LeftButton);
-    QTest::qWait(250);QVERIFY(splash.isVisible());QVERIFY(!ready.isVisible());QVERIFY(!completed);
-    QTRY_VERIFY_WITH_TIMEOUT(!splash.isVisible(),1200);QVERIFY(ready.isVisible());QVERIFY(completed);QVERIFY(elapsed.elapsed()>=480);QVERIFY(elapsed.elapsed()<1000);
+    QTRY_VERIFY_WITH_TIMEOUT(!splash.isVisible(),400);QVERIFY(ready.isVisible());QVERIFY(completed);QVERIFY(elapsed.elapsed()<400);
     qInfo()<<"Splash-to-workspace elapsed milliseconds:"<<elapsed.elapsed();
-    // Readiness before show must not consume the logo's visible interval.
+    // Fast startup never displays a delayed splash after the workspace is ready.
     StartupSplash delayed;QWidget delayedReady;bool delayedCompleted=false;
+    delayed.showWhilePreparing();
     delayed.finishWhenReady(&delayedReady,[&]{delayedCompleted=true;});
-    QTest::qWait(550);QVERIFY(!delayedReady.isVisible());QVERIFY(!delayedCompleted);
-    QElapsedTimer delayedElapsed;delayedElapsed.start();delayed.show();
-    QTest::qWait(250);QVERIFY(delayed.isVisible());QVERIFY(!delayedReady.isVisible());
-    QTRY_VERIFY_WITH_TIMEOUT(delayedCompleted,1000);QVERIFY(delayedElapsed.elapsed()>=480);
-    // Time spent preparing the workspace after painting is not added again.
-    StartupSplash prepared;prepared.show();QTest::qWait(300);
+    QTRY_VERIFY_WITH_TIMEOUT(delayedCompleted,400);QVERIFY(delayedReady.isVisible());
+    QTest::qWait(250);QVERIFY(!delayed.isVisible());
+    // Slow preparation shows feedback, then hands off immediately when ready.
+    StartupSplash prepared;prepared.showWhilePreparing();QTest::qWait(250);QVERIFY(prepared.isVisible());
     QWidget preparedReady;QElapsedTimer remaining;remaining.start();
     prepared.finishWhenReady(&preparedReady);
-    QTRY_VERIFY_WITH_TIMEOUT(preparedReady.isVisible(),700);
-    QVERIFY(remaining.elapsed()<450);
+    QTRY_VERIFY_WITH_TIMEOUT(preparedReady.isVisible(),400);
+    QVERIFY(remaining.elapsed()<400);
     StartupSplash closedEarly;closedEarly.show();auto *temporary=new QWidget;temporary->show();closedEarly.finishWhenReady(temporary);delete temporary;
     QTRY_VERIFY_WITH_TIMEOUT(!closedEarly.isVisible(),4500);
 }
@@ -3452,8 +3470,172 @@ void SmokeTest::exposesAnalysisPanelRestoreAction() {
     QVERIFY(resetLayout);
 }
 
+void SmokeTest::bundledRuntimeChecksBeforeUse() {
+    const auto previous=qgetenv("YOUNGCRAFT_MANIFEST_SHA256");
+    auto restore=qScopeGuard([&]{if(previous.isNull())qunsetenv("YOUNGCRAFT_MANIFEST_SHA256");else qputenv("YOUNGCRAFT_MANIFEST_SHA256",previous);});
+    const auto package=QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).absoluteFilePath("../../dist");
+    QFile manifest(QDir(package).filePath("package-manifest.json"));
+    if(!manifest.open(QIODevice::ReadOnly))QSKIP("Packaged runtimes are required for this integration check.");
+    const auto hash=QCryptographicHash::hash(manifest.readAll(),QCryptographicHash::Sha256).toHex();
+    qputenv("YOUNGCRAFT_MANIFEST_SHA256",hash);
+    QCOMPARE(verifyBundledRuntime("mm_runtime",package),QString());
+    QCOMPARE(verifyBundledRuntime("xtb_runtime",package),QString());
+    qputenv("YOUNGCRAFT_MANIFEST_SHA256",QByteArray(64,'0'));
+    QVERIFY(!verifyBundledRuntime("mm_runtime",package).isEmpty());
+    qunsetenv("YOUNGCRAFT_MANIFEST_SHA256");
+    QCOMPARE(verifyBundledRuntime("mm_runtime",package),QString());
+}
+
+void SmokeTest::analysisTabsCreateOnDemandWithLatestData() {
+    AnalysisPanel panel;
+    auto *tabs = panel.findChild<QTabWidget *>();
+    QVERIFY(tabs);
+    QCOMPARE(tabs->count(), 8);
+    const auto titles = panel.tabTitles();
+    QVector<QWidget *> pages;
+    for (int i = 0; i < tabs->count(); ++i) pages.push_back(tabs->widget(i));
+    const auto deferredPagesAreEmpty = [&] {
+        for (int i = 1; i < tabs->count(); ++i)
+            if (!tabs->widget(i)->findChildren<QWidget *>().isEmpty()) return false;
+        return true;
+    };
+    QVERIFY(deferredPagesAreEmpty());
+    QVERIFY(panel.findChild<QListWidget *>("FrameList"));
+    QCOMPARE(panel.frequencyAmplitude(), .5);
+    QCOMPARE(panel.frequencyCycleTime(), 2.0);
+    QVERIFY(panel.recountBondsEnabled());
+    QVERIFY(!panel.scaledVectorsEnabled());
+
+    CalculationData data;
+    data.molecule.atoms = {{1, 8, "O", {0, 0, 0}}};
+    Frame first, last;
+    first.coordinates = {{1, 0, 0}}; first.metrics.energyHartree = -1;
+    last.coordinates = {{2, 0, 0}}; last.metrics.energyHartree = -2;
+    data.frames = {first, last};
+    FrequencyMode mode; mode.number = 1; mode.wavenumber = 100;
+    data.frequencies = {mode};
+    ScanPoint scan; scan.index = 1; scan.frameIndex = 0; scan.relativeKcal = 0; scan.coordinate = 1;
+    data.scanPoints = {scan};
+    data.ircPoints = {{1, -1, -1, 0, 0, "reverse"}};
+    ExcitedState state; state.state = 1; state.wavelengthNm = 250; state.oscillatorStrength = .1;
+    data.excitedStates = {state};
+    data.orbitals = {{1, -13.6, 2, {}, "Alpha"}};
+    panel.setData(data);
+    mode.number = 2; mode.wavenumber = 987;
+    data.frequencies.push_back(mode);
+    scan.index = 2; scan.frameIndex = 1; scan.relativeKcal = 5;
+    data.scanPoints.push_back(scan);
+    data.ircPoints.push_back({2, 1, -2, 5, 1, "forward"});
+    state.state = 2; state.wavelengthNm = 400; state.oscillatorStrength = .3;
+    data.excitedStates.push_back(state);
+    data.orbitals.push_back({2, 1.2, 0, {}, "Alpha"});
+    data.molecule.atoms[0].charge = -.25;
+    panel.setData(data);
+    QVERIFY(deferredPagesAreEmpty());
+    QCOMPARE(panel.currentFrame(), 1);
+    panel.setCurrentFrame(0);
+    QVERIFY(deferredPagesAreEmpty());
+
+    // Explicit feature access creates its page without switching the active tab.
+    panel.setCurrentFrequency(1);
+    QCOMPARE(panel.currentTab(), 0);
+    QCOMPARE(panel.currentFrequency(), 1);
+    auto *frequencies = panel.findChild<QListWidget *>("FrequencyList");
+    QVERIFY(frequencies); QCOMPARE(frequencies->count(), 2);
+    QVERIFY(frequencies->item(1)->text().contains("987"));
+    QVERIFY(!panel.findChild<OrbitalStudyWidget *>());
+    panel.setCurrentTab(2);
+    auto *scans = panel.findChild<QListWidget *>("ScanList");
+    QVERIFY(scans); QCOMPARE(scans->count(), 2); QCOMPARE(scans->currentRow(), 0);
+    QSignalSpy scanRequested(&panel, &AnalysisPanel::scanPointRequested);
+    panel.selectNext(); QCOMPARE(scans->currentRow(), 1); QCOMPARE(scanRequested.count(), 1);
+    panel.setCurrentTab(3);
+    auto *irc = panel.findChild<QListWidget *>("IrcPointList");
+    QVERIFY(irc); QCOMPARE(irc->count(), 2); QCOMPARE(irc->currentRow(), 0);
+    panel.setCurrentIrcPoint(1); QCOMPARE(irc->currentRow(), 1);
+
+    QSignalSpy spectrum(&panel, &AnalysisPanel::tddftSpectrumChanged);
+    QSignalSpy selected(&panel, &AnalysisPanel::tddftStateSelected);
+    panel.setCurrentTab(4);
+    auto *states = panel.findChild<QTableWidget *>("TddftStatesTable");
+    QVERIFY(states); QCOMPARE(states->rowCount(), 2);
+    QCOMPARE(states->item(1, 2)->text(), QStringLiteral("400.00"));
+    QCOMPARE(spectrum.count(), 1);
+    const auto sticks = qvariant_cast<QVector<QPointF>>(spectrum.last()[1]);
+    QCOMPARE(sticks.size(), 2); QCOMPARE(sticks.last().x(), 400.0); QCOMPARE(sticks.last().y(), 1.0);
+    states->setCurrentCell(1, 0); QCOMPARE(selected.count(), 1); QCOMPARE(selected.last()[0].toInt(), 1);
+    panel.setCurrentTab(5);
+    auto *atoms = tabs->widget(5)->findChild<QTableWidget *>();
+    QVERIFY(atoms); QCOMPARE(atoms->rowCount(), 1); QCOMPARE(atoms->item(0, 2)->text(), QStringLiteral("-0.250000"));
+
+    Molecule coordinates = data.molecule;
+    coordinates.atoms[0].position.setX(9.5f);
+    panel.setCoordinateMolecule(coordinates);
+    QVERIFY(!panel.findChild<QPlainTextEdit *>("CoordinateText"));
+    panel.setCurrentTab(7);
+    auto *text = panel.findChild<QPlainTextEdit *>("CoordinateText");
+    QVERIFY(text); QVERIFY(text->toPlainText().contains("9.50000000"));
+    for (int i = 0; i < tabs->count(); ++i) QCOMPARE(tabs->widget(i), pages[i]);
+    QCOMPARE(panel.tabTitles(), titles);
+    QVERIFY(!panel.findChild<OrbitalStudyWidget *>());
+
+    // Existing pages update immediately; the unopened orbital page stays deferred.
+    panel.setData(CalculationData{});
+    QCOMPARE(frequencies->count(), 0); QCOMPARE(scans->count(), 0); QCOMPARE(irc->count(), 0);
+    QCOMPARE(states->rowCount(), 0); QCOMPARE(atoms->rowCount(), 0);
+    QVERIFY(!text->toPlainText().contains("9.50000000"));
+    QVERIFY(!panel.findChild<OrbitalStudyWidget *>());
+    panel.setCurrentTab(4);
+    QCOMPARE(panel.findChild<QTableWidget *>("TddftStatesTable"), states);
+}
+
+void SmokeTest::deferredOrbitalViewBindings() {
+    MoleculeView first, second;
+    AnalysisPanel panel;
+    panel.setOrbitalView(&first);
+    panel.setOrbitalView(&second);
+    CalculationData data;
+    data.orbitals = {{1, -13.6, 2, {}, "Alpha"}};
+    panel.setData(data);
+    data.orbitals.push_back({2, 1.2, 0, {}, "Alpha"});
+    panel.setData(data);
+    QVERIFY(!panel.findChild<OrbitalStudyWidget *>());
+    panel.setCurrentTab(6);
+    auto *study = panel.findChild<OrbitalStudyWidget *>();
+    QVERIFY(study);
+    auto *table = study->findChild<QTableWidget *>("OrbitalTable");
+    QVERIFY(table); QCOMPARE(table->rowCount(), 2);
+    auto *pattern = study->findChild<QComboBox *>("OrbitalSurfacePattern");
+    QVERIFY(pattern); QVERIFY(pattern->count() > 1);
+    QSignalSpy styleChanged(&panel, &AnalysisPanel::orbitalStyleChanged);
+    const auto firstPattern = first.style().surfacePattern;
+    pattern->setCurrentIndex((pattern->currentIndex() + 1) % pattern->count());
+    QCOMPARE(int(second.style().surfacePattern), pattern->currentIndex());
+    QCOMPARE(first.style().surfacePattern, firstPattern);
+    QCOMPARE(styleChanged.count(), 1);
+    panel.setOrbitalView(&first);
+    const auto secondPattern = second.style().surfacePattern;
+    pattern->setCurrentIndex((pattern->currentIndex() + 1) % pattern->count());
+    QCOMPARE(int(first.style().surfacePattern), pattern->currentIndex());
+    QCOMPARE(second.style().surfacePattern, secondPattern);
+    panel.setOrbitalView(nullptr);
+    const auto detachedPattern = first.style().surfacePattern;
+    pattern->setCurrentIndex((pattern->currentIndex() + 1) % pattern->count());
+    QCOMPARE(first.style().surfacePattern, detachedPattern);
+    panel.setCurrentTab(0); panel.setCurrentTab(6);
+    QCOMPARE(panel.findChildren<OrbitalStudyWidget *>().size(), 1);
+    QCOMPARE(panel.findChild<OrbitalStudyWidget *>(), study);
+    panel.setData(CalculationData{}); QCOMPARE(table->rowCount(), 0);
+
+    AnalysisPanel expiredViewPanel;
+    { MoleculeView expired; expiredViewPanel.setOrbitalView(&expired); }
+    expiredViewPanel.setCurrentTab(6);
+    QVERIFY(expiredViewPanel.findChild<OrbitalStudyWidget *>());
+}
+
 void SmokeTest::exposesKoreanFrequencyControls() {
     AnalysisPanel panel;
+    panel.setCurrentTab(1);
     QStringList checkTexts;
     for (QCheckBox *check : panel.findChildren<QCheckBox *>()) checkTexts.push_back(check->text());
     QVERIFY(checkTexts.contains(QStringLiteral("결합 다시 계산")));
@@ -3524,6 +3706,7 @@ void SmokeTest::frequencySelectionStartsAnimationAndShowsCoordinates() {
     QTRY_VERIFY_WITH_TIMEOUT(documents->currentWidget()->property("loadFinished").toBool(), 15000);
     auto *panel = [&]() -> AnalysisPanel * { for (auto *p : window.findChildren<AnalysisPanel *>()) if (p->isVisible()) return p; return nullptr; }();
     auto *view = documents->currentWidget()->findChild<MoleculeView *>();
+    if (panel) panel->setCurrentTab(1);
     auto *frequencyList = panel ? panel->findChild<QListWidget *>(QStringLiteral("FrequencyList")) : nullptr;
     QVERIFY(panel);
     QVERIFY(view);
@@ -3624,6 +3807,7 @@ void SmokeTest::frequencyRevealsHiddenMovingHydrogens() {
 
 void SmokeTest::copiesCurrentElementCoordinates() {
     AnalysisPanel panel;
+    panel.setCurrentTab(7);
     auto *button = panel.findChild<QPushButton *>(QStringLiteral("CopyCoordinateButton"));
     QVERIFY(button);
     QVERIFY(!button->isEnabled());
@@ -4640,6 +4824,7 @@ void SmokeTest::pastedXYZWorkflow() {
     QTRY_VERIFY_WITH_TIMEOUT(!window.m_data.molecule.isEmpty(),15000);
     const auto original=window.m_activeDocument;const auto originalData=window.m_data;
     auto *panel=window.m_analysis;
+    panel->setCurrentTab(7);
     auto *input=panel->findChild<QPlainTextEdit *>("CoordinatePasteInput");
     auto *render=panel->findChild<QPushButton *>("RenderPastedXYZ");QVERIFY(input && render);
     input->setPlainText("broken");render->click();QCOMPARE(window.m_activeDocument,original);
@@ -4658,6 +4843,7 @@ void SmokeTest::vibrationVectorLengthControl(){
     MainWindow window;window.show();Molecule molecule;
     molecule.atoms={{1,6,"C",{-1,0,0}},{2,8,"O",{1,0,0}}};molecule.setBond(0,1,1);
     window.newDrawingDocument(molecule);window.setDrawingMode(false);
+    window.m_analysis->setCurrentTab(1);
     auto *panel=window.m_analysis;auto *length=panel->findChild<QDoubleSpinBox *>("FrequencyVectorLength");
     auto *cycle=panel->findChild<QDoubleSpinBox *>("FrequencyCycleTime");QVERIFY(length);QVERIFY(cycle);
     QCOMPARE(length->value(),1.0);QCOMPARE(length->minimum(),0.1);QCOMPARE(length->maximum(),20.0);
@@ -4679,7 +4865,7 @@ void SmokeTest::vibrationVectorLengthControl(){
     const int longSpan=span(window.m_view->imageAtSize({560,420}));QVERIFY(longSpan>shortSpan*1.5);
     QCOMPARE(panel->frequencyAmplitude(),amplitude);QCOMPARE(panel->frequencyCycleTime(),period);
     for(int i=0;i<molecule.atoms.size();++i)QCOMPARE(window.m_view->molecule().atoms[i].position,molecule.atoms[i].position);
-    window.newDrawingDocument(molecule);auto *second=window.m_analysis->findChild<QDoubleSpinBox *>("FrequencyVectorLength");
+    window.newDrawingDocument(molecule);window.m_analysis->setCurrentTab(1);auto *second=window.m_analysis->findChild<QDoubleSpinBox *>("FrequencyVectorLength");
     QCOMPARE(second->value(),1.0);second->setValue(0.5);
     window.m_documentTabs->setCurrentIndex(window.m_documentTabs->count()-2);
     QCOMPARE(window.m_analysis,panel);QCOMPARE(length->value(),2.0);QCOMPARE(window.m_view->m_vibrationVectorLengthFactor,2.0);
@@ -4781,6 +4967,7 @@ void SmokeTest::orbitalHorizontalWorkspace() {
     owner.m_documentTabs->setCurrentIndex(0);
     QCOMPARE(owner.m_style.background,owner.palette().color(QPalette::Window));
     QCOMPARE(owner.m_view->style().background,owner.m_style.background);
+    owner.m_analysis->setCurrentTab(6);
     auto *open=owner.findChild<QPushButton *>("OpenOrbitalWindow");QVERIFY(open);open->click();
     auto *dialog=owner.findChild<QDialog *>("OrbitalManagerWindow");QVERIFY(dialog);
     auto *columns=dialog->findChild<QSplitter *>("OrbitalColumns");QVERIFY(columns);
@@ -4805,6 +4992,7 @@ void SmokeTest::orbitalHorizontalWorkspace() {
 
 void SmokeTest::orbitalCacheAndDetachedWindow() {
     MainWindow owner; owner.resize(1200,800); owner.show();
+    owner.m_analysis->setCurrentTab(6);
     auto *open=owner.m_analysis->findChild<QPushButton*>("OpenOrbitalWindow"); QVERIFY(open);
     auto *dialog=owner.m_analysis->findChild<QDialog*>("OrbitalManagerWindow"); QVERIFY(dialog); QVERIFY(!dialog->isVisible());
     CalculationData data;data.format="FCHK";data.filePath="sample.fchk";
@@ -5818,7 +6006,7 @@ void SmokeTest::transitionAnalysisWorkflow() {
     auto original=CubeParser::parse(QStringLiteral("tests/data/density.cube"));QVERIFY(original.valid);
     parsed.data.molecule=original.molecule;
     for(const auto &label:{"1","2","3"})QVERIFY(QFile::copy(QStringLiteral("tests/data/density.cube"),directory.filePath(QString("excitation.mo.%1.cube").arg(label))));
-    AnalysisPanel panel;panel.setData(parsed.data);
+    AnalysisPanel panel;panel.setData(parsed.data);panel.setCurrentTab(4);
     auto *icon=panel.findChild<QToolButton*>("AnalyzeTransition_0");QVERIFY(icon);QVERIFY(icon->isEnabled());
     auto *missing=panel.findChild<QToolButton*>("AnalyzeTransition_1");QVERIFY(missing);QVERIFY(!missing->isEnabled());
     icon->click();

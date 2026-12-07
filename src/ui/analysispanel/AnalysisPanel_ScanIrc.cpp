@@ -105,6 +105,7 @@ QWidget *AnalysisPanel::makeIrcTab() {
 }
 
 void AnalysisPanel::fillScanPlot() {
+    if (!m_scanList) return;
     const QSignalBlocker blocker(m_scanList);
     m_scanList->clear();
     QVector<QPointF> series;
@@ -146,6 +147,8 @@ void AnalysisPanel::fillScanPlot() {
 
 void AnalysisPanel::setCurrentScanPoint(int index) {
     if (index < 0 || index >= m_data.scanPoints.size()) return;
+    m_currentScanPoint = index;
+    ensureTabCreated(2);
     const QSignalBlocker blocker(m_scanList);
     m_scanList->setCurrentRow(index);
     m_scanPlot->setSelectedPoint(index);
@@ -153,14 +156,16 @@ void AnalysisPanel::setCurrentScanPoint(int index) {
 }
 
 void AnalysisPanel::setCurrentIrcPoint(int index) {
-    if (!m_ircList || !m_ircPlot) return;
     if (index < -1 || index >= m_data.ircPoints.size()) return;
+    m_currentIrcPoint = index;
+    ensureTabCreated(3);
     const QSignalBlocker blocker(m_ircList);
     m_ircList->setCurrentRow(index);
     m_ircPlot->setSelectedPoint(index);
 }
 
 void AnalysisPanel::fillIrcPlot() {
+    if (!m_ircList) return;
     m_ircList->clear();
     QVector<QPointF> series;
     for (const IRCPoint &point : m_data.ircPoints) {
