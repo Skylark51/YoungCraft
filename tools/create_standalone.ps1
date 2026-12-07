@@ -43,6 +43,7 @@ $temporaryExe = Join-Path $stage 'Youngcraft-Standalone.exe'
 # Resolve both parents alike: runner TEMP may use an 8.3 alias while
 # Resolve-Path expands it for the build directory.
 $resolvedOutput = Join-Path (Resolve-Path -LiteralPath (Split-Path -Parent $OutputPath) -ErrorAction Stop).Path ([IO.Path]::GetFileName($OutputPath))
+Write-Verbose "Standalone build path: $temporaryExe; requested: $OutputPath; resolved: $resolvedOutput"
 if ($temporaryExe.Equals($resolvedOutput, [StringComparison]::OrdinalIgnoreCase)) { throw 'OutputPath must be outside the build file path.' }
 $publishPath = Join-Path (Split-Path -Parent $OutputPath) 'standalone-publish.tmp'
 $buildFiles = @($snapshot, $manifest, $hashPath, $temporaryExe, $publishPath)
