@@ -348,7 +348,7 @@ void SmokeTest::drawingToolsOneClickAndKeyboard() {
     auto *button = w.findChild<QToolButton *>("ToolbarDrawingButton");
     auto *drawing = w.findChild<QAction *>("ToggleDrawingTools");
     QVERIFY(button && drawing && button->isVisible());
-    QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextUnderIcon);
     QCOMPARE(button->popupMode(), QToolButton::MenuButtonPopup);
     QCOMPARE(drawing->shortcut(), QKeySequence(QStringLiteral("Ctrl+E")));
     w.m_structureDock->hide();
@@ -401,9 +401,9 @@ void SmokeTest::drawingToolsOneClickAndKeyboard() {
     w.resize(820,640);
     QTest::qWait(50);
     QVERIFY(button->isVisible());
-    QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextUnderIcon);
     auto *toolbar = w.findChild<QToolBar *>("MainToolBar");
-    QVERIFY(toolbar->widgetForAction(w.m_outputDock->toggleViewAction())->isVisible());
+    QVERIFY(w.findChild<QMenu *>("ToolbarMoreMenu")->actions().contains(w.m_outputDock->toggleViewAction()));
     const auto preview = qEnvironmentVariable("YOUNGCRAFT_DRAWING_PREVIEW");
     if (!preview.isEmpty()) QVERIFY(w.grab().save(preview));
 }
@@ -467,7 +467,7 @@ void SmokeTest::additionalInteractionRequests(){
     QVERIFY(toolbar);
     for (const auto *name : {"MMOptimizationAction", "QMOptimizationAction"}) {
         auto *action = w.findChild<QAction *>(name);
-        QVERIFY(action && action->isEnabled() && toolbar->widgetForAction(action));
+        QVERIFY(action && action->isEnabled() && toolButtonForAction(toolbar,action));
     }
     if(!qEnvironmentVariableIsEmpty("YOUNGCRAFT_EDIT_PREVIEW")){QTest::qWait(100);w.grab().save(qEnvironmentVariable("YOUNGCRAFT_EDIT_PREVIEW"));}
 }
@@ -1228,8 +1228,7 @@ void SmokeTest::calculationDefaultPanels() {
     // Semantic labels may change; each required operation must still have a
     // discoverable button bound to the same action, including split buttons.
     for (const char *name : {"NewStructure", "OpenStructureFile", "MMOptimizationAction",
-             "QMOptimizationAction", "CopyStructureImage", "ToggleResultsSidebar",
-             "ToggleStructureSidebar", "ToggleOutputSource"}) {
+             "QMOptimizationAction", "CopyStructureImage", "ToolbarPanels", "ToggleOutputSource"}) {
         auto *action=window.findChild<QAction *>(name);QVERIFY2(action,name);
         auto *button=toolButtonForAction(toolbar,action);QVERIFY2(button,name);
         QVERIFY2(!button->accessibleName().isEmpty(),name);
@@ -1992,10 +1991,13 @@ void SmokeTest::topPanelToolbarFollowsDocuments() {
     auto *toolbar = w.findChild<QToolBar *>("MainToolBar"); QVERIFY(toolbar);
     QCOMPARE(w.toolBarArea(toolbar), Qt::TopToolBarArea);
     QCOMPARE(w.findChildren<QToolBar *>().size(), 1);
-    QCOMPARE(toolbar->toolButtonStyle(), Qt::ToolButtonIconOnly);
+    QCOMPARE(toolbar->toolButtonStyle(), Qt::ToolButtonTextUnderIcon);
+    QCOMPARE(toolbar->height(),60);
     const auto commonActions = {"NewStructure", "OpenStructureFile", "MMOptimizationAction",
                                 "QMOptimizationAction", "CopyStructureImage", "ToolbarOrbitals", "ApplicationSettingsAction",
-                                "ToolbarExport", "ToggleResultsSidebar", "ToggleStructureSidebar", "ToggleOutputSource"};
+                                "ToolbarExport", "ToolbarPanels", "ToggleOutputSource", "ProjectLibraryAction",
+                                "InsertFragmentAction", "ToggleDrawingTools", "DetailedAnalysisAction",
+                                "OpenMechanismAnimation", "YoungcraftHelpAction"};
     for (const auto *name : commonActions) {
         auto *action = w.findChild<QAction *>(name);
         QVERIFY(action);
@@ -2011,30 +2013,36 @@ void SmokeTest::topPanelToolbarFollowsDocuments() {
             }
         }
         QVERIFY2(button && !button->icon().isNull(),name);
-        if(button->property("workflowSplit").toBool()) {
-            QCOMPARE(button->height(),32);QVERIFY(button->width()>=32);
-        } else QCOMPARE(button->size(), QSize(32, 32));
+        QCOMPARE(button->toolButtonStyle(),Qt::ToolButtonTextUnderIcon);
+        QCOMPARE(button->height(),52);
+        QCOMPARE(button->iconSize(),QSize(26,26));
+        QVERIFY(button->width()==54 || button->width()==68);
+        const int labelWidth=button->width()-(button->popupMode()==QToolButton::MenuButtonPopup?14:0)-6;
+        QVERIFY2(button->fontMetrics().horizontalAdvance(action->iconText())<=labelWidth,name);
         QVERIFY2(!button->accessibleName().isEmpty(),name);
     }
     QVERIFY(!w.findChild<QAction *>("MMOptimizationAction")->isEnabled());
     QVERIFY(!w.findChild<QAction *>("CopyStructureImage")->isEnabled());
     QCOMPARE(w.dockWidgetArea(w.m_explorerDock), Qt::LeftDockWidgetArea);
     QCOMPARE(w.dockWidgetArea(w.m_structureDock), Qt::RightDockWidgetArea);
-    auto *leftToggle = toolbar->widgetForAction(w.m_explorerDock->toggleViewAction());
-    auto *rightToggle = toolbar->widgetForAction(w.m_structureDock->toggleViewAction());
-    QVERIFY(leftToggle && rightToggle && leftToggle->isVisible() && rightToggle->isVisible());
+    auto *leftToggle = w.m_explorerDock->toggleViewAction();
+    auto *rightToggle = w.m_structureDock->toggleViewAction();
+    auto *panels=w.findChild<QAction *>("ToolbarPanels");
+    QVERIFY(panels && panels->menu());
+    QVERIFY(panels->menu()->actions().contains(leftToggle));
+    QVERIFY(panels->menu()->actions().contains(rightToggle));
     w.m_explorerDock->show();
     w.m_structureDock->show();
-    QTest::mouseClick(leftToggle, Qt::LeftButton);
+    leftToggle->trigger();
     QVERIFY(!w.m_explorerDock->isVisible());
     QVERIFY(w.m_structureDock->isVisible());
-    QTest::mouseClick(rightToggle, Qt::LeftButton);
+    rightToggle->trigger();
     QVERIFY(!w.m_explorerDock->isVisible());
     QVERIFY(!w.m_structureDock->isVisible());
-    QTest::mouseClick(leftToggle, Qt::LeftButton);
+    leftToggle->trigger();
     QVERIFY(w.m_explorerDock->isVisible());
     QVERIFY(!w.m_structureDock->isVisible());
-    QTest::mouseClick(rightToggle, Qt::LeftButton);
+    rightToggle->trigger();
     QVERIFY(w.m_structureDock->isVisible());
 
     Molecule m; m.atoms = {{1,6,"C",{}}}; w.newDrawingDocument(m); w.setDrawingMode(false);
@@ -2044,7 +2052,7 @@ void SmokeTest::topPanelToolbarFollowsDocuments() {
     auto *frequency = w.findChild<QToolButton *>("AnalysisShortcut1");
     auto *opt = w.findChild<QToolButton *>("AnalysisShortcut0");
     QVERIFY(frequency && opt && opt->isVisible() && !frequency->isVisible());
-    auto *source = qobject_cast<QToolButton *>(toolbar->widgetForAction(w.findChild<QAction *>("ToggleOutputSource")));
+    auto *source = toolButtonForAction(toolbar,w.findChild<QAction *>("ToggleOutputSource"));
     QVERIFY(source && source->isVisible());
     QVERIFY(!w.findChild<QToolButton *>("ResultSourceButton"));
     w.m_data.route = QStringLiteral("# opt freq");
@@ -2068,22 +2076,36 @@ void SmokeTest::topPanelToolbarFollowsDocuments() {
     QCOMPARE(w.m_analysis, firstPanel);
     QCOMPARE(w.m_analysis->currentTab(), 1);
     QVERIFY(frequency->isVisible() && frequency->isChecked() && !atoms->isChecked());
-    QTest::mouseClick(leftToggle, Qt::LeftButton);
+    leftToggle->trigger();
     QVERIFY(!w.m_explorerDock->isVisible());
     const QString path = QFINDTESTDATA("tests/data/mvp.out");
     QVERIFY(!path.isEmpty());
     w.openFile(path);
     QTRY_VERIFY_WITH_TIMEOUT(w.m_workspace->property("loadFinished").toBool(), 10000);
     QVERIFY(!w.m_explorerDock->isVisible());
-    QTest::mouseClick(leftToggle, Qt::LeftButton);
+    leftToggle->trigger();
     QVERIFY(source->isVisible());
     QVERIFY(w.m_view->height() > 200);
 
+    const auto toolbarCapture=qEnvironmentVariable("YOUNGCRAFT_TOOLBAR_CAPTURE");
+    if(!toolbarCapture.isEmpty()) {QTest::qWait(120);QVERIFY(w.grab().save(toolbarCapture));}
     w.resize(820, 640);
     QTRY_COMPARE(w.size(), QSize(820, 640));
-    auto *bottomToggle = toolbar->widgetForAction(w.m_outputDock->toggleViewAction());
-    QTRY_VERIFY(bottomToggle && bottomToggle->isVisible());
-    QTest::mouseClick(bottomToggle, Qt::LeftButton);
+    auto *more=w.findChild<QToolButton *>("ToolbarMoreButton");
+    auto *moreMenu=w.findChild<QMenu *>("ToolbarMoreMenu");
+    QTRY_VERIFY(more && more->isVisible() && moreMenu);
+    for(const char *name:{"NewStructure","OpenStructureFile","ToggleDrawingTools","MMOptimizationAction","QMOptimizationAction"}) {
+        auto *operation=w.findChild<QAction *>(name);
+        auto *button=toolButtonForAction(toolbar,operation);
+        QVERIFY(button && button->isVisible());
+        QCOMPARE(button->toolButtonStyle(),Qt::ToolButtonTextUnderIcon);
+        QVERIFY(!button->text().isEmpty());
+        QVERIFY(toolbar->rect().contains(button->mapTo(toolbar,button->rect().bottomRight())));
+    }
+    auto *bottomToggle=w.m_outputDock->toggleViewAction();
+    QVERIFY(moreMenu->actions().contains(bottomToggle));
+    QVERIFY(bottomToggle->isVisible());
+    bottomToggle->trigger();
     QTRY_VERIFY(w.m_outputDock->isVisible());
     QTRY_COMPARE(w.size(), QSize(820, 640));
     QCOMPARE(frequency->size(), QSize(32, 32));
@@ -2101,7 +2123,7 @@ void SmokeTest::topPanelToolbarFollowsDocuments() {
         QTest::qWait(120);
         QVERIFY(w.grab().save(compactCapture));
     }
-    QTest::mouseClick(bottomToggle, Qt::LeftButton);
+    bottomToggle->trigger();
     QVERIFY(!w.m_outputDock->isVisible());
     const auto capture = qEnvironmentVariable("YOUNGCRAFT_TOP_PANEL_CAPTURE");
     if (!capture.isEmpty()) {
@@ -2109,6 +2131,9 @@ void SmokeTest::topPanelToolbarFollowsDocuments() {
         w.m_structureTabs->setCurrentIndex(0);
         QTest::qWait(150); QVERIFY(w.grab().save(capture));
     }
+    w.resize(1400,900);
+    QTRY_VERIFY(!more->isVisible());
+    QTRY_VERIFY(source->isVisible());
 }
 
 void SmokeTest::rectangularViewportPickingAndCapture(){
@@ -5198,7 +5223,7 @@ void SmokeTest::orbitalStudyControlsAndRendering() {
     w.onFileLoaded(loaded);QCOMPARE(w.m_analysis->currentTab(),6);
     auto *panel=w.m_analysis->findChild<OrbitalStudyWidget*>();QVERIFY(panel);
     auto *orbitals=panel->findChild<QTableWidget*>("OrbitalTable");QVERIFY(orbitals);QCOMPARE(orbitals->rowCount(),4);QCOMPARE(orbitals->currentRow(),0);
-    auto *toolbar=w.findChild<QToolBar*>("MainToolBar");QVERIFY(toolbar);QCOMPARE(toolbar->toolButtonStyle(),Qt::ToolButtonIconOnly);
+    auto *toolbar=w.findChild<QToolBar*>("MainToolBar");QVERIFY(toolbar);QCOMPARE(toolbar->toolButtonStyle(),Qt::ToolButtonTextUnderIcon);
     for (auto *action : toolbar->actions()) {
         // The toolbar also contains a QLabel separator, which has no action icon.
         if (action->isSeparator() || !qobject_cast<QToolButton *>(toolbar->widgetForAction(action))) continue;

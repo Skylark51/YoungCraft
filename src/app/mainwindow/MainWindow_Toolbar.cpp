@@ -30,6 +30,7 @@
 #include <QTabBar>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QWidgetAction>
 
 #include <algorithm>
 #include <cmath>
@@ -42,19 +43,121 @@ class PatternToolBar final : public QToolBar {
 public:
     explicit PatternToolBar(const QString &title,QWidget *parent):QToolBar(title,parent){}
     void setMotif(int motif) { m_motif=motif;setProperty("patternTemplate",motif);update(); }
+    void setWorkflowLayout(const QList<QAction *> &ordered) {
+        struct ExistingButton { QAction *wrapper; QToolButton *button; };
+        QHash<QAction *, ExistingButton> existing;
+        const auto previous = actions();
+        for (auto *action : previous) {
+            auto *button = qobject_cast<QToolButton *>(widgetForAction(action));
+            if (!button) continue;
+            auto *operation = button->defaultAction();
+            if (!operation) operation = action;
+            existing.insert(operation, {action, button});
+            // Qt releases its generated buttons when removing the action.
+            if (!qobject_cast<QWidgetAction *>(action)) {
+                button->setObjectName({});
+                button->setDefaultAction(nullptr);
+            }
+        }
+        for (auto *action : previous) removeAction(action);
+        setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        setIconSize(QSize(26, 26));
+        setFixedHeight(60);
+        int group = 0;
+        for (auto *operation : ordered) {
+            if (!operation) {
+                m_separators.append(addSeparator());
+                ++group;
+                if (group == 4) {
+                    auto *spacer = new QWidget(this);
+                    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+                    addWidget(spacer);
+                }
+                continue;
+            }
+            const auto old = existing.value(operation, {nullptr, nullptr});
+            QToolButton *button = nullptr;
+            QAction *wrapper = nullptr;
+            if (qobject_cast<QWidgetAction *>(old.wrapper)) {
+                button = old.button;
+                wrapper = old.wrapper;
+                addAction(wrapper);
+            } else {
+                button = new QToolButton(this);
+                // Attach the menu first: replacing an existing menu action
+                // can otherwise clear QToolButton's default action.
+                if (operation->menu()) button->setMenu(operation->menu());
+                button->setDefaultAction(operation);
+                if (operation->menu()) {
+                    button->setPopupMode(operation->isCheckable()
+                        ? QToolButton::MenuButtonPopup : QToolButton::InstantPopup);
+                }
+                wrapper = addWidget(button);
+            }
+            const bool split = button->popupMode() == QToolButton::MenuButtonPopup && button->menu();
+            button->setProperty("workflowTool", true);
+            button->setProperty("sidebarButton", false);
+            button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+            button->setIconSize(QSize(26, 26));
+            button->setFixedSize(split ? 68 : 54, 52);
+            button->setFocusPolicy(Qt::StrongFocus);
+            auto font = button->font();
+            font.setPixelSize(10);
+            font.setLetterSpacing(QFont::AbsoluteSpacing, -.5);
+            button->setFont(font);
+            button->setAccessibleName(sidebarButtonLabel(operation->iconText()));
+            if (button->objectName().isEmpty())
+                button->setObjectName(QStringLiteral("Toolbar%1Button").arg(operation->objectName()));
+            // Only the widget action is hidden on resize; shared menu actions
+            // and keyboard shortcuts keep their original visibility and state.
+            wrapper->setText(operation->iconText());
+            wrapper->setIcon(operation->icon());
+            wrapper->setToolTip(operation->toolTip());
+            connect(operation, &QAction::changed, wrapper, [operation, wrapper] {
+                wrapper->setText(operation->iconText());
+                wrapper->setIcon(operation->icon());
+                wrapper->setToolTip(operation->toolTip());
+            });
+            if (!qobject_cast<QWidgetAction *>(old.wrapper))
+                connect(wrapper, &QAction::triggered, operation, &QAction::trigger);
+            const auto name = operation->objectName();
+            const bool primary = name == "NewStructure" || name == "OpenStructureFile" ||
+                name == "ToggleDrawingTools" || name == "MMOptimizationAction" || name == "QMOptimizationAction";
+            const bool secondary = name == "DetailedAnalysisAction" || name == "OpenMechanismAnimation" ||
+                name == "ToggleOutputSource" || name == "ApplicationSettingsAction" || name == "YoungcraftHelpAction";
+            m_items.append({wrapper, operation, button, group, primary ? 0 : secondary ? 2 : 1});
+        }
+        m_moreMenu = new QMenu(QStringLiteral("더보기"), this);
+        m_moreMenu->setObjectName(QStringLiteral("ToolbarMoreMenu"));
+        auto *more = new QToolButton(this);
+        auto *moreOperation = new QAction(QStringLiteral("더보기"), this);
+        moreOperation->setProperty("toolbarIconId", 36);
+        moreOperation->setToolTip(QStringLiteral("창 너비에 맞춰 접힌 도구"));
+        more->setDefaultAction(moreOperation);
+        more->setObjectName(QStringLiteral("ToolbarMoreButton"));
+        more->setProperty("workflowTool", true);
+        more->setText(QStringLiteral("더보기"));
+        more->setAccessibleName(QStringLiteral("더보기"));
+        more->setToolTip(QStringLiteral("창 너비에 맞춰 접힌 도구"));
+        more->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        more->setIconSize(QSize(26, 26));
+        more->setFixedSize(54, 52);
+        auto font = more->font();font.setPixelSize(10);more->setFont(font);
+        more->setMenu(m_moreMenu);
+        more->setPopupMode(QToolButton::InstantPopup);
+        m_moreAction = addWidget(more);
+        m_moreAction->setText(QStringLiteral("더보기"));
+        connect(moreOperation, &QAction::changed, m_moreAction, [this, moreOperation] {
+            m_moreAction->setIcon(moreOperation->icon());
+            m_moreAction->setToolTip(moreOperation->toolTip());
+        });
+        m_moreAction->setVisible(false);
+        scheduleLayout();
+    }
 protected:
     void resizeEvent(QResizeEvent *event) override {
         QToolBar::resizeEvent(event);
-        const bool compact = width() < 1000;
-        for (auto *button : findChildren<QToolButton *>()) {
-            const auto compactWidth = button->property("compactToolbarWidth");
-            if (!compactWidth.isValid()) continue;
-            const auto style = compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon;
-            if (button->toolButtonStyle() == style) continue;
-            button->setToolButtonStyle(style);
-            button->setMinimumWidth(compact ? compactWidth.toInt() : 0);
-            button->setMaximumWidth(compact ? compactWidth.toInt() : QWIDGETSIZE_MAX);
-        }
+        scheduleLayout();
     }
     void paintEvent(QPaintEvent *event) override {
         QToolBar::paintEvent(event);
@@ -62,6 +165,56 @@ protected:
         QPainter painter(this);uiPattern::paintBackdrop(painter,this,false);
     }
 private:
+    struct Item { QAction *wrapper; QAction *operation; QToolButton *button; int group; int priority; };
+    QList<Item> m_items;
+    QList<QAction *> m_separators;
+    QAction *m_moreAction = nullptr;
+    QMenu *m_moreMenu = nullptr;
+    bool m_layoutPending = false;
+    void scheduleLayout() {
+        if (m_layoutPending || !m_moreAction) return;
+        m_layoutPending = true;
+        QTimer::singleShot(0, this, [this] { m_layoutPending = false; fitWorkflow(); });
+    }
+    void fitWorkflow() {
+        QList<bool> visible(m_items.size(), true);
+        const auto requiredWidth = [&] {
+            int result = 24, lastGroup = -1;
+            bool hidden = false;
+            for (int i = 0; i < m_items.size(); ++i) {
+                if (!visible[i]) { hidden = true;continue; }
+                if (lastGroup >= 0 && lastGroup != m_items[i].group) result += 16;
+                lastGroup = m_items[i].group;
+                result += m_items[i].button->width();
+            }
+            return result + (hidden ? 54 : 0);
+        };
+        for (int priority = 2; priority > 0 && requiredWidth() > width(); --priority)
+            for (int i = m_items.size() - 1; i >= 0 && requiredWidth() > width(); --i)
+                if (m_items[i].priority == priority) visible[i] = false;
+        m_moreMenu->clear();
+        bool groupVisible[5] = {};
+        bool hidden = false;
+        for (int i = 0; i < m_items.size(); ++i) {
+            auto &item = m_items[i];
+            item.wrapper->setVisible(visible[i]);
+            if (visible[i]) { groupVisible[item.group] = true;continue; }
+            hidden = true;
+            if (item.button->menu() && item.button->popupMode() == QToolButton::MenuButtonPopup) {
+                auto *menu = m_moreMenu->addMenu(item.operation->icon(), item.operation->iconText());
+                menu->addAction(item.operation);
+                menu->addSeparator();
+                for (auto *action : item.button->menu()->actions())
+                    if (action != item.operation) menu->addAction(action);
+            } else m_moreMenu->addAction(item.operation);
+        }
+        bool preceding = groupVisible[0];
+        for (int i = 0; i < m_separators.size(); ++i) {
+            m_separators[i]->setVisible(preceding && groupVisible[i + 1]);
+            preceding = preceding || groupVisible[i + 1];
+        }
+        m_moreAction->setVisible(hidden);
+    }
     int m_motif=-1;
 };
 
@@ -82,6 +235,10 @@ QIcon actionIcon(int id, const QColor &ink=QColor("#2874b8")) {
     p.setPen(QPen(ink,2,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
     p.setBrush(Qt::NoBrush);
     switch(id) {
+    case 36:
+        p.setBrush(ink);p.setPen(Qt::NoPen);
+        for (int x : {7,16,25}) p.drawEllipse(QPointF(x,16),2,2);
+        break;
     case 35:
         p.drawLine(8, 9, 14, 17);
         p.drawEllipse(QPointF(6, 6), 3, 3);
@@ -501,6 +658,37 @@ void MainWindow::createToolBar() {
         }
     }
 
+    // Keep the original actions and shortcuts, changing only their toolbar
+    // presentation. The panel menu exposes both dock toggles in one slot.
+    auto *panels = addPopup(QStringLiteral("패널"), QStringLiteral("ToolbarPanels"), 25);
+    panels->menu()->addAction(m_explorerDock->toggleViewAction());
+    panels->menu()->addAction(m_structureDock->toggleViewAction());
+    panels->menu()->addSeparator();
+    panels->menu()->addAction(navigator);
+    detailMenu->addSeparator();
+    detailMenu->addMenu(m_analysisMenu);
+    openButton->defaultAction()->setIconText(QStringLiteral("열기"));
+    drawing->setIconText(QStringLiteral("그리기"));
+    findChild<QAction *>(QStringLiteral("MMOptimizationAction"))->setIconText(QStringLiteral("MM최적화"));
+    findChild<QAction *>(QStringLiteral("CopyStructureImage"))->setIconText(QStringLiteral("그림복사"));
+    saveImage->setIconText(QStringLiteral("그림저장"));
+    orbitalMenu->menuAction()->setIconText(QStringLiteral("오비탈"));
+    detail->setIconText(QStringLiteral("분석메뉴"));
+    output->setIconText(QStringLiteral("원문"));
+    findChild<QAction *>(QStringLiteral("ApplicationSettingsAction"))->setIconText(QStringLiteral("설정"));
+    findChild<QAction *>(QStringLiteral("OpenMechanismAnimation"))->setIconText(QStringLiteral("애니메이션"));
+    help->setIconText(QStringLiteral("도움말"));
+    toolbar->setWorkflowLayout({
+        findChild<QAction *>(QStringLiteral("NewStructure")), openButton->defaultAction(),
+        projectAction, insertFragment, nullptr,
+        drawing, findChild<QAction *>(QStringLiteral("MMOptimizationAction")),
+        findChild<QAction *>(QStringLiteral("QMOptimizationAction")), nullptr,
+        orbitalMenu->menuAction(), detail, nullptr,
+        findChild<QAction *>(QStringLiteral("CopyStructureImage")), saveImage,
+        findChild<QAction *>(QStringLiteral("OpenMechanismAnimation")), nullptr,
+        panels, output, findChild<QAction *>(QStringLiteral("ApplicationSettingsAction")), help
+    });
+
     auto *displayPage = m_structureTabs->widget(0);
     auto *displayLayout = static_cast<QVBoxLayout *>(displayPage->layout());
     auto *displayTools = new SidebarFlowLayout;
@@ -751,6 +939,16 @@ void MainWindow::createToolBar() {
             "QToolButton:checked,QPushButton:checked { border-color:%3; }"
             "QToolButton[sidebarButton=true]::menu-indicator { image:none; width:0; }"
             "QToolButton[sidebarButton=true]:focus,QPushButton[sidebarButton=true]:focus { border:1px solid %3; }"
+            "QToolBar#MainToolBar { border:0; border-bottom:1px solid %6; spacing:0; padding:3px 8px; }"
+            "QToolBar#MainToolBar::separator { background:%6; width:1px; margin:10px 7px; }"
+            "QToolBar#MainToolBar QToolButton[workflowTool=true] { padding:0; border:1px solid transparent; border-radius:8px; background:transparent; color:%2; }"
+            "QToolBar#MainToolBar QToolButton[workflowTool=true]:hover { background:%7; border-color:transparent; }"
+            "QToolBar#MainToolBar QToolButton[workflowTool=true]:checked,QToolBar#MainToolBar QToolButton[workflowTool=true]:checked:hover { background:%3; color:%5; border-color:%3; }"
+            "QToolBar#MainToolBar QToolButton[workflowTool=true]:disabled { background:transparent; color:#87929c; border-color:transparent; }"
+            "QToolBar#MainToolBar QToolButton[workflowTool=true]:focus { border-color:%3; }"
+            "QToolBar#MainToolBar QToolButton[workflowTool=true]::menu-button { width:14px; border:0; border-left:1px solid transparent; border-radius:0; }"
+            "QToolBar#MainToolBar QToolButton[workflowTool=true]::menu-button:hover { background:%7; border-left:1px solid %6; }"
+            "QToolBar#MainToolBar QToolButton[workflowTool=true]::menu-indicator { image:none; width:0; }"
             "QTabWidget::pane { border:1px solid %6; background:%1; }"
             "QTabWidget#DocumentTabs::pane { border:0; }"
             "QTabBar::tab { padding:6px 12px; color:%2; background:%4; border:1px solid %6; }"
