@@ -40,7 +40,13 @@ $snapshot = Join-Path $stage 'standalone-build-payload.zip'
 $manifest = Join-Path $stage 'standalone-build-manifest.json'
 $hashPath = Join-Path $stage 'standalone-build.sha256'
 $temporaryExe = Join-Path $stage 'Youngcraft-Standalone.exe'
-if ($temporaryExe.Equals($OutputPath, [StringComparison]::OrdinalIgnoreCase)) { throw 'OutputPath must be outside the build file path.' }
+# Resolve-Path retains 8.3 aliases. Compare both existing parent directories
+# through the same filesystem alias before creating any build files.
+$pathAliases = New-Object -ComObject Scripting.FileSystemObject
+$buildKey = Join-Path $pathAliases.GetFolder($stage).ShortPath 'Youngcraft-Standalone.exe'
+$outputKey = Join-Path $pathAliases.GetFolder((Split-Path -Parent $OutputPath)).ShortPath ([IO.Path]::GetFileName($OutputPath))
+Write-Verbose "Standalone build path: $temporaryExe; requested: $OutputPath; keys: $buildKey; $outputKey"
+if ($buildKey.Equals($outputKey, [StringComparison]::OrdinalIgnoreCase)) { throw 'OutputPath must be outside the build file path.' }
 $publishPath = Join-Path (Split-Path -Parent $OutputPath) 'standalone-publish.tmp'
 $buildFiles = @($snapshot, $manifest, $hashPath, $temporaryExe, $publishPath)
 foreach ($file in $buildFiles) { if (Test-Path -LiteralPath $file) { throw "Build file already exists: $file" } }

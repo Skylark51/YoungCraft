@@ -1986,11 +1986,7 @@ void SmokeTest::atomVisibilityPreservesViewAndScroll() {
     };
     auto *toolbar = w.findChild<QToolBar *>(QStringLiteral("MainToolBar"));
     QVERIFY(toolbar);
-    const auto toolbarActions = toolbar->actions();
-    int copyIndex = -1;
-    for (int i=0; i<toolbarActions.size(); ++i)
-        if (toolbarActions[i]->text() == QStringLiteral("이미지 복사")) copyIndex = i;
-    QVERIFY(copyIndex >= 0);
+    QVERIFY(toolButtonForAction(toolbar, w.findChild<QAction *>("CopyStructureImage")));
     auto *removeHydrogen = w.findChild<QAction *>("HideCarbonHydrogens");
     auto *resetHydrogen = w.findChild<QAction *>("RestoreCarbonHydrogens");
     QVERIFY(removeHydrogen);
@@ -3365,9 +3361,7 @@ void SmokeTest::copiesMoleculeWithTransparentBackground() {
     QVERIFY(copy);
     QToolBar *toolbar = window.findChild<QToolBar *>(QStringLiteral("MainToolBar"));
     QVERIFY(toolbar);
-    QAction *toolbarCopy = nullptr;
-    for (QAction *action : toolbar->actions())
-        if (action->text() == QStringLiteral("이미지 복사")) toolbarCopy = action;
+    auto *toolbarCopy = toolButtonForAction(toolbar, copy);
     QVERIFY(toolbarCopy);
 
     int method = 0;
@@ -3379,7 +3373,7 @@ void SmokeTest::copiesMoleculeWithTransparentBackground() {
         clipboard->clear();
         if (method == 0) copy->trigger();
         else if (method == 1) QTest::keyClick(&window, Qt::Key_I, Qt::ControlModifier);
-        else toolbarCopy->trigger();
+        else toolbarCopy->click();
         ++method;
         const QString pasteProbe = qEnvironmentVariable("YOUNGCRAFT_WORD_PASTE_PROBE");
         if (!pasteProbe.isEmpty()) {
@@ -6032,7 +6026,7 @@ void SmokeTest::sidebarOptimizationFixedSelection() {
 }
 void SmokeTest::bilingualCategorizedHelp() {
     MainWindow w;w.resize(1280,850);w.show();auto *toolbar=w.findChild<QToolBar *>("MainToolBar");
-    auto *action=w.findChild<QAction *>("YoungcraftHelpAction");QVERIFY(action);QVERIFY(toolbar->actions().contains(action));
+    auto *action=w.findChild<QAction *>("YoungcraftHelpAction");QVERIFY(action);QVERIFY(toolButtonForAction(toolbar,action));
     QCOMPARE(action->shortcut(),QKeySequence::HelpContents);action->trigger();
     auto *help=w.findChild<QDialog *>("YoungcraftHelp");QVERIFY(help);
     auto *language=help->findChild<QComboBox *>("HelpLanguage");auto *tree=help->findChild<QTreeWidget *>("HelpCategories");auto *content=help->findChild<QTextBrowser *>("HelpContent");

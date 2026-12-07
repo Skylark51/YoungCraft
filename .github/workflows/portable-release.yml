@@ -47,6 +47,11 @@ jobs:
       - name: Install MM dependencies
         shell: pwsh
         run: python -m pip install -r tools/requirements-mm.txt
+      - name: Verify standalone builder before compiling runtimes
+        shell: pwsh
+        run: |
+          python tests/packaging/test_standalone.py
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone launcher verification failed' }
       - name: Install xTB build toolchain
         uses: msys2/setup-msys2@v2
         with:
@@ -112,8 +117,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Worker input encoding verification failed' }
           python tests/packaging/test_manifest_paths.py
           if ($LASTEXITCODE -ne 0) { throw 'Portable manifest path verification failed' }
-          python tests/packaging/test_standalone.py
-          if ($LASTEXITCODE -ne 0) { throw 'Standalone launcher verification failed' }
           python tests/mm/test_constraints.py build-mm-runtime/YoungcraftMM/YoungcraftMM.exe
           if ($LASTEXITCODE -ne 0) { throw 'Frozen MM constraints failed' }
       - name: Upload application artifacts
