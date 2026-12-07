@@ -3765,6 +3765,7 @@ void SmokeTest::frequencyPlaybackControls() {
     window.openFile(path);
     QTRY_VERIFY_WITH_TIMEOUT(window.m_workspace->property("loadFinished").toBool(), 15000);
     auto *panel = window.m_analysis;
+    panel->setCurrentTab(1);
     auto *play = panel->findChild<QPushButton *>("FrequencyPlay");
     auto *restore = panel->findChild<QPushButton *>("FrequencyRestore");
     QVERIFY(play && restore);

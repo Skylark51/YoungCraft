@@ -23,21 +23,22 @@ public static class StartupBenchmark {
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle,uint timeout);
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr handle,out int code);
     static string Quote(string value) { return "\""+value.Replace("\"","\\\"")+"\""; }
-    static int RunTest(string[] args) {
+    static int RunTest(string[] args, bool visible=false) {
         if(args.Length<3 || !System.IO.File.Exists(args[1]) || !System.IO.Directory.Exists(args[2]))return 2;
-        IntPtr desktop=CreateDesktopW("YoungcraftVerification",IntPtr.Zero,IntPtr.Zero,0,0x10000000,IntPtr.Zero);
-        if(desktop==IntPtr.Zero)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        IntPtr desktop=visible?IntPtr.Zero:CreateDesktopW("YoungcraftVerification",IntPtr.Zero,IntPtr.Zero,0,0x10000000,IntPtr.Zero);
+        if(!visible && desktop==IntPtr.Zero)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         ProcessInfo pi=new ProcessInfo();
         try {
-            Startup si=new Startup();si.cb=Marshal.SizeOf(typeof(Startup));si.desktop="YoungcraftVerification";
+            Startup si=new Startup();si.cb=Marshal.SizeOf(typeof(Startup));si.desktop=visible?"winsta0\\default":"YoungcraftVerification";
             var command=new StringBuilder(Quote(args[1]));for(int i=3;i<args.Length;i++)command.Append(" "+Quote(args[i]));
             if(!CreateProcessW(args[1],command,IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,args[2],ref si,out pi))throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
             while(WaitForSingleObject(pi.process,500)==258){}
             int code;if(!GetExitCodeProcess(pi.process,out code))return 3;return code;
-        } finally {if(pi.thread!=IntPtr.Zero)CloseHandle(pi.thread);if(pi.process!=IntPtr.Zero)CloseHandle(pi.process);CloseDesktop(desktop);}
+        } finally {if(pi.thread!=IntPtr.Zero)CloseHandle(pi.thread);if(pi.process!=IntPtr.Zero)CloseHandle(pi.process);if(desktop!=IntPtr.Zero)CloseDesktop(desktop);}
     }
     public static int Main(string[] args) {
         if(args.Length>0 && args[0]=="--test")return RunTest(args);
+        if(args.Length>0 && args[0]=="--test-visible")return RunTest(args,true);
         bool visible=args.Length>0 && args[0]=="--visible";
         if(visible){var rest=new string[args.Length-1];Array.Copy(args,1,rest,0,rest.Length);args=rest;}
         if(args.Length<2) return 2;

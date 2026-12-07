@@ -225,7 +225,8 @@ jobs:
         run: |
           git worktree add --detach baseline 0753d1a
           if ($LASTEXITCODE -ne 0) { throw 'Baseline checkout failed' }
-          Copy-Item tests/smoke/test_smoke.cpp baseline/tests/smoke/test_smoke.cpp -Force
+          python -B tools/prepare_baseline_review.py baseline/tests/smoke/test_smoke.cpp
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline review driver preparation failed' }
           Copy-Item tests/smoke/ux_*.inc baseline/tests/smoke/ -Force
           cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DYOUNGCRAFT_RUNTIME_OUTPUT_DIRECTORY=baseline-build/dist
           if ($LASTEXITCODE -ne 0) { throw 'Baseline configure failed' }

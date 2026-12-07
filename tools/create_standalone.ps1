@@ -40,6 +40,7 @@ $snapshot = Join-Path $stage 'standalone-build-payload.zip'
 $manifest = Join-Path $stage 'standalone-build-manifest.json'
 $hashPath = Join-Path $stage 'standalone-build.sha256'
 $temporaryExe = Join-Path $stage 'Youngcraft-Standalone.exe'
+if ($temporaryExe.Equals($OutputPath, [StringComparison]::OrdinalIgnoreCase)) { throw 'OutputPath must be outside the build file path.' }
 $publishPath = Join-Path (Split-Path -Parent $OutputPath) 'standalone-publish.tmp'
 $buildFiles = @($snapshot, $manifest, $hashPath, $temporaryExe, $publishPath)
 foreach ($file in $buildFiles) { if (Test-Path -LiteralPath $file) { throw "Build file already exists: $file" } }
