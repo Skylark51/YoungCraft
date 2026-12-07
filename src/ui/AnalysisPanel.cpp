@@ -85,6 +85,7 @@ void AnalysisPanel::ensureTabCreated(int index) {
     layout->addWidget(content);
     // Mark ready before filling: selection setters may reenter this method.
     m_tabCreated[index] = true;
+    content->show();
     switch (index) {
     case 1: fillFrequencyList(); break;
     case 2: fillScanPlot(); setCurrentScanPoint(m_currentScanPoint); break;
