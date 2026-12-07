@@ -94,7 +94,7 @@ class Probe {
         # PowerShell 7's inherited module search path hides PS5 modules.
         result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File",
                                  str(BUILDER), "-PackageZip", str(package), "-OutputPath", str(executable),
-                                 "-BuildDirectory", str(executable.parent)],
+                                 "-BuildDirectory", str(package.parent)],
                                 capture_output=True, timeout=60, env=env, **HIDDEN_PROCESS)
         if check and result.returncode:
             raise AssertionError(result.stdout.decode(errors="replace") + result.stderr.decode(errors="replace"))
@@ -271,6 +271,10 @@ class Probe {
         rejected = self.compile(self.zip1, native, check=False)
         self.assertNotEqual(0, rejected.returncode)
         self.assertEqual(b"native must survive", native.read_bytes())
+        collision = self.base / "Youngcraft-Standalone.exe"
+        rejected = self.compile(self.zip1, collision, check=False)
+        self.assertNotEqual(0, rejected.returncode)
+        self.assertFalse(collision.exists())
 
 
 if __name__ == "__main__":
