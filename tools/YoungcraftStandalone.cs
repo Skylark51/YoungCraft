@@ -58,7 +58,7 @@ internal static class YoungcraftStandalone
                 Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
                 Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
             }
-            bool extractOnly = false, verifyOnly = false;
+            bool extractOnly = false, verifyOnly = false, explicitCacheRoot = false;
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Youngcraft", "Standalone");
             var forwarded = new List<string>();
             bool literal = false;
@@ -72,6 +72,7 @@ internal static class YoungcraftStandalone
                 {
                     if (++i >= args.Length || String.IsNullOrWhiteSpace(args[i])) throw new ArgumentException("--youngcraft-cache-root requires a directory.");
                     root = args[i];
+                    explicitCacheRoot = true;
                 }
                 else forwarded.Add(arg);
             }
@@ -86,7 +87,7 @@ internal static class YoungcraftStandalone
             string cache = Path.Combine(root, payloadHash);
             // Reuse the installed copy only when its manifest matches this payload.
             string installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Youngcraft Portable");
-            if (!headless && Directory.Exists(installed) && File.Exists(Path.Combine(installed, ManifestName)))
+            if (!headless && !explicitCacheRoot && Directory.Exists(installed) && File.Exists(Path.Combine(installed, ManifestName)))
             {
                 CheckPath(installed);
                 if (EqualHash(HashFile(Path.Combine(installed, ManifestName)), manifestHash))

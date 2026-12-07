@@ -8,7 +8,8 @@ param(
     [string]$Python = 'python',
     [string]$MmRuntimeDir = '',
     [string]$ApplicationPath = '',
-    [switch]$ReuseMmRuntime
+    [switch]$ReuseMmRuntime,
+    [switch]$InitializeCiPackageDirectories
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,6 +23,23 @@ if ([string]::IsNullOrWhiteSpace($ZipPath)) { $ZipPath = Join-Path $ProjectRoot 
 if ([string]::IsNullOrWhiteSpace($StandalonePath)) { $StandalonePath = Join-Path $ProjectRoot 'Youngcraft-Standalone.exe' }
 $expectedDist = [IO.Path]::GetFullPath((Join-Path $ProjectRoot 'dist'))
 $actualDist = [IO.Path]::GetFullPath($DistDir)
+if ($InitializeCiPackageDirectories) {
+    if ($env:GITHUB_ACTIONS -cne 'true' -or -not $env:GITHUB_WORKSPACE -or $env:RUNNER_OS -ne 'Windows' -or
+        -not $ProjectRoot.Equals([IO.Path]::GetFullPath($env:GITHUB_WORKSPACE), [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Package directory initialization is allowed only in the GitHub Windows workspace.'
+    }
+}
+function Assert-YoungcraftPackageDirectory([string]$Path) {
+    $absolute = [IO.Path]::GetFullPath($Path)
+    if (-not $absolute.Equals($actualDist, [StringComparison]::OrdinalIgnoreCase) -and
+        -not $absolute.StartsWith($actualDist + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Package directory is outside dist: $absolute"
+    }
+    if (Test-Path -LiteralPath $absolute -PathType Container) { return }
+    if (-not $InitializeCiPackageDirectories) { throw "Existing package directory required: $absolute" }
+    # User approval is limited to standard distribution folders on GitHub CI.
+    [void][IO.Directory]::CreateDirectory($absolute)
+}
 if (-not $actualDist.Equals($expectedDist, [StringComparison]::OrdinalIgnoreCase)) {
     throw "배포 대상은 프로젝트의 dist 폴더여야 합니다: $actualDist"
 }
@@ -64,13 +82,18 @@ if (-not (Test-Path -LiteralPath (Join-Path $mmSource 'YoungcraftMM.exe'))) {
 # Refresh the designated existing distribution in place. Never create staging
 # or backup directories; copy runtime files only into existing directories.
 $stage = $actualDist
-if (-not (Test-Path -LiteralPath $stage -PathType Container)) { throw "Existing dist directory required: $stage" }
+Assert-YoungcraftPackageDirectory $stage
+if ($InitializeCiPackageDirectories) {
+    foreach ($name in @('generic','imageformats','networkinformation','platforms','styles','tls','iconengines','resources','licenses')) {
+        Assert-YoungcraftPackageDirectory (Join-Path $stage $name)
+    }
+}
 function Copy-YoungcraftRuntimeTree([string]$SourceRoot, [string]$TargetRoot) {
-    if (-not (Test-Path -LiteralPath $TargetRoot -PathType Container)) { throw "Existing runtime directory required: $TargetRoot" }
+    Assert-YoungcraftPackageDirectory $TargetRoot
     foreach ($file in Get-ChildItem -LiteralPath $SourceRoot -Recurse -File) {
         $relative = $file.FullName.Substring($SourceRoot.TrimEnd('\').Length + 1)
         $target = Join-Path $TargetRoot $relative
-        if (-not (Test-Path -LiteralPath (Split-Path -Parent $target) -PathType Container)) { throw "Existing runtime directory required: $target" }
+        Assert-YoungcraftPackageDirectory (Split-Path -Parent $target)
     }
     foreach ($file in Get-ChildItem -LiteralPath $SourceRoot -Recurse -File) {
         $relative = $file.FullName.Substring($SourceRoot.TrimEnd('\').Length + 1)
@@ -110,14 +133,14 @@ try {
     # Only runtime files are required. Source tarballs under sources/ and
     # xtb-source-*.tar.gz are retained in the source tree for license compliance.
     $xtbDest = Join-Path $stage 'xtb_runtime'
-    if (-not (Test-Path -LiteralPath $xtbDest -PathType Container)) { throw 'Existing xTB runtime directory required.' }
+    Assert-YoungcraftPackageDirectory $xtbDest
     foreach ($item in @('xtb.exe', 'libiomp5md.dll', 'share', 'licenses', 'RUNTIME.txt', 'gfnff/xtb.exe', 'gfnff/libopenblas.dll', 'gfnff/libgcc_s_seh-1.dll', 'gfnff/libgfortran-5.dll', 'gfnff/libquadmath-0.dll', 'gfnff/libgomp-1.dll', 'gfnff/libwinpthread-1.dll', 'gfnff/licenses', 'gfnff/RUNTIME.md')) {
         $source = Join-Path $xtbSource $item
         if (-not (Test-Path -LiteralPath $source)) { throw "xTB runtime 구성요소 누락: $item" }
         $destination = Join-Path $xtbDest $item
         if (Test-Path -LiteralPath $source -PathType Container) { Copy-YoungcraftRuntimeTree $source $destination }
         else {
-            if (-not (Test-Path -LiteralPath (Split-Path -Parent $destination) -PathType Container)) { throw "Existing directory required: $destination" }
+            Assert-YoungcraftPackageDirectory (Split-Path -Parent $destination)
             Copy-Item -LiteralPath $source -Destination $destination -Force
         }
     }

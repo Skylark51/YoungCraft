@@ -93,7 +93,8 @@ class Probe {
         env = {key: value for key, value in os.environ.items() if key.lower() != "psmodulepath"}
         # PowerShell 7's inherited module search path hides PS5 modules.
         result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File",
-                                 str(BUILDER), "-PackageZip", str(package), "-OutputPath", str(executable)],
+                                 str(BUILDER), "-PackageZip", str(package), "-OutputPath", str(executable),
+                                 "-BuildDirectory", str(executable.parent)],
                                 capture_output=True, timeout=60, env=env, **HIDDEN_PROCESS)
         if check and result.returncode:
             raise AssertionError(result.stdout.decode(errors="replace") + result.stderr.decode(errors="replace"))

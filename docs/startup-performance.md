@@ -37,6 +37,8 @@ The comparison also includes the concurrently approved toolbar update.
   before the corresponding engine is used. Full verification remains available.
 - Packaging and installation reuse existing directories, preserve server
   settings and customized fragments, and create no staging/backup directories.
+  GitHub Windows CI can explicitly initialize standard distribution directories
+  with `-InitializeCiPackageDirectories`; the switch is rejected locally.
 
 ## Validation
 
