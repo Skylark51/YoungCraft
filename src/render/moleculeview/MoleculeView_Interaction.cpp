@@ -198,7 +198,7 @@ void MoleculeView::mouseMoveEvent(QMouseEvent *event) {
     }
     else if(m_dragButton==Qt::MiddleButton||((event->buttons()&Qt::RightButton)&&(event->modifiers()&Qt::ControlModifier)))panBy(delta);
     else if((event->buttons()&Qt::RightButton)&&!m_centricRejected)rotateBy(delta);
-    if((event->buttons()&Qt::LeftButton)&&(event->pos()-m_pressMouse).manhattanLength()>QApplication::startDragDistance()&&!m_centricDrag){
+    if((event->buttons()&Qt::LeftButton)&&(event->pos()-m_pressMouse).manhattanLength()>QApplication::startDragDistance()&&!m_centricDrag&&!m_drawingErase){
         if(m_drawingMode&&m_drawingArmed&&(m_drawStartAtom>=0||m_drawFromCanvas)&&!m_insertPreview&&!(event->modifiers()&(Qt::ControlModifier|Qt::ShiftModifier)))updateDrawingPreview(event->pos(),event->modifiers());
         else if(m_groupDrag){
             if(m_transformMode==1||m_transformMode==2||m_transformMode==4){
@@ -223,6 +223,9 @@ void MoleculeView::mouseReleaseEvent(QMouseEvent *event) {
         m_selection.clear();setSelectedAtom(-1);setGeometrySelection({});emit atomPicked(-1);
         if(m_drawingMode)setDrawingArmed(false);
     }
+    else if(m_drawingMode&&m_drawingErase&&event->button()==Qt::LeftButton){
+        if(!m_dragging&&!add&&!toggle&&(atom>=0||bond>=0))emit deleteRequested(atom,bond);
+    }
     else if(m_centricDrag&&m_dragging){auto b=m_molecule.bonds[m_activeBond];emit bondManipulated(b.first,b.second,m_centricKind,m_centricValue,event->modifiers()&Qt::AltModifier);}
     else if(m_rectangle){if(!add&&!toggle)m_selection.clear();QRect rect=QRect(m_pressMouse,event->pos()).normalized();auto vp=viewProjection();for(int i=0;i<m_molecule.atoms.size();++i){if(!atomShown(i))continue;auto p=project(m_molecule.atoms[i].position,vp);if(rect.contains(QPoint(qRound(p.x()),qRound(p.y()))))m_selection.click(i,true,toggle);}emit atomSelectionChanged();}
     else if(m_groupDrag&&m_dragging){if(m_transformMode==1||m_transformMode==2||m_transformMode==4)emit groupRotated(m_groupRotation,m_groupCenter);else emit groupMoved(m_groupTranslation);}
@@ -246,6 +249,7 @@ void MoleculeView::mouseReleaseEvent(QMouseEvent *event) {
     if(event->button()==Qt::RightButton||event->button()==Qt::MiddleButton)emit interactionFinished();
 }
 void MoleculeView::mouseDoubleClickEvent(QMouseEvent *event) {
+    if (m_drawingErase) return;
     if (event->button() != Qt::LeftButton) return;
     const int atom = pickAtom(event->pos());
     if (atom < 0) return;

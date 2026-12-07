@@ -38,6 +38,10 @@ void MainWindow::activateDrawingTool() {
     m_view->setProperty("pendingCenter", 0);
     const int element = atomicNumberFor(m_drawElement->currentText());
     if (element > 0) m_view->setDrawingElement(element);
+    for (auto *button : m_drawBar->findChildren<QPushButton *>())
+        if (button->objectName().startsWith(QStringLiteral("QuickElement_")) ||
+            button->objectName().startsWith(QStringLiteral("DrawRecentElement_")))
+            button->setChecked(button->text() == m_drawElement->currentText());
     m_view->setFocus(Qt::ShortcutFocusReason);
     setStatus(QStringLiteral("그리기 · 원소: %1 · 1/2/3: 결합 차수 · C/N/O…: 원소 · 우클릭 빈 곳: 선택 · Ctrl+E: 그리기 전환")
                   .arg(m_drawElement->currentText()), 0);
@@ -74,78 +78,152 @@ void MainWindow::ensureEditableDocument() {
     setStatus(QStringLiteral("현재 구조의 편집 복사본을 새 탭에 만들었습니다. 원본 계산과 프레임은 보존됩니다."),8000);
 }
 void MainWindow::setupEditorControls(QGridLayout *tools) {
-    auto *layout=qobject_cast<QVBoxLayout *>(m_drawBar->layout());
-    auto *modes = new QHBoxLayout;
-    modes->setSpacing(4);
-    layout->insertLayout(0, modes);
-    auto *select = new QPushButton(QStringLiteral("선택·회전"), m_drawBar);
-    select->setObjectName(QStringLiteral("SelectDrawingTool"));
-    select->setToolTip(QStringLiteral("원자를 선택하거나 화면을 회전합니다. 원소를 고르면 그리기로 돌아갑니다."));
-    select->setCheckable(true);
-    select->setChecked(true);
-    auto *arm=new QPushButton(QStringLiteral("그리기"),m_drawBar);arm->setObjectName("ArmDrawingTool");arm->setCheckable(true);
-    setSidebarButtonIcon(arm, UiIcon::EditAtoms, QStringLiteral("원자·결합 그리기"));
-    arm->setToolTip(QStringLiteral("현재 원소로 그리기 · Ctrl+E: 그리기 도구 열기 / 종료"));
-    for (auto *button : {select, arm}) {
+    auto *layout = qobject_cast<QVBoxLayout *>(m_drawBar->layout());
+    const auto sizeButton = [](QPushButton *button) {
         button->setMinimumWidth(0);
         button->setFixedHeight(sidebarButtonSize);
         button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        button->setAccessibleName(button->text());
+    };
+    auto *modes = new QHBoxLayout;
+    modes->setSpacing(4);
+    layout->insertLayout(0, modes);
+    auto *select = new QPushButton(QStringLiteral("선택"), m_drawBar);
+    select->setObjectName(QStringLiteral("SelectDrawingTool"));
+    select->setToolTip(QStringLiteral("클릭: 선택 / 오른쪽 드래그: 화면 회전"));
+    auto *arm = new QPushButton(QStringLiteral("그리기"), m_drawBar);
+    arm->setObjectName(QStringLiteral("ArmDrawingTool"));
+    arm->setToolTip(QStringLiteral("현재 원소와 결합으로 그리기"));
+    auto *erase = new QPushButton(QStringLiteral("지우개"), m_drawBar);
+    erase->setObjectName(QStringLiteral("EraseDrawingTool"));
+    erase->setToolTip(QStringLiteral("클릭한 원자나 결합 삭제 / Ctrl+Z: 되돌리기"));
+    for (auto *button : {select, arm, erase}) {
+        button->setCheckable(true);
+        sizeButton(button);
         modes->addWidget(button, 1);
     }
-    connect(arm,&QPushButton::clicked,m_drawBar,[view=m_view,element=m_drawElement](bool on){int z=atomicNumberFor(element->currentText());if(on&&z>0)view->setDrawingElement(z);else view->setDrawingArmed(false);});
-    connect(m_view,&MoleculeView::drawingToolChanged,arm,&QPushButton::setChecked);
-    connect(select, &QPushButton::clicked, m_view, [view=m_view] { view->setDrawingArmed(false); view->setFocus(); });
-    connect(m_view, &MoleculeView::drawingToolChanged, select, [select](bool armed) { select->setChecked(!armed); });
-    auto *chain=new QPushButton(QStringLiteral("연속 결합"),m_drawBar);chain->setObjectName("ContinuousDrawingButton");
-    chain->setCheckable(true);chain->setChecked(true);m_view->setChainDrawing(true);
-    chain->setToolTip(QStringLiteral("클릭으로 사슬 연장 · 기존 원자 연결로 고리 닫기 · 30° 스냅 · Alt: 자유 배치 · Esc/우클릭: 사슬 끝내기"));
-    makeSidebarIconButton(chain, UiIcon::EditBonds);
-    tools->addWidget(chain, 0, 0);
-    connect(chain,&QPushButton::toggled,m_view,&MoleculeView::setChainDrawing);
-    auto *newChain=new QPushButton(QStringLiteral("새 사슬 (Esc)"),m_drawBar);newChain->setObjectName("EndDrawingChainButton");
-    makeSidebarIconButton(newChain, UiIcon::Reset);
-    tools->addWidget(newChain, 0, 1);
-    connect(newChain,&QPushButton::clicked,m_view,&MoleculeView::endDrawingChain);
-    auto *lab=new QPushButton(QStringLiteral("리간드 삽입…"),m_drawBar);lab->setObjectName("LabLigandsButton");
-    makeSidebarIconButton(lab, UiIcon::InsertFragment);
-    tools->addWidget(lab, 0, 2);
+    connect(arm, &QPushButton::clicked, m_drawBar, [this] { activateDrawingTool(); });
+    connect(select, &QPushButton::clicked, m_view, [view = m_view] {
+        view->setDrawingArmed(false);
+        view->setFocus();
+    });
+    connect(erase, &QPushButton::clicked, m_drawBar, [this] {
+        if (!m_drawingMode) setDrawingMode(true);
+        m_view->setDrawingEraseMode();
+        m_view->setFocus();
+    });
+    auto *chain = new QPushButton(m_drawBar);
+    chain->setObjectName(QStringLiteral("ContinuousDrawingButton"));
+    chain->setCheckable(true);
+    chain->setChecked(true);
+    m_view->setChainDrawing(true);
+    chain->setToolTip(QStringLiteral("클릭으로 사슬 연장 / 기존 원자 연결로 고리 닫기 / Alt: 자유 배치"));
+    sizeButton(chain);
+    tools->addWidget(chain, 0, 0, 1, 2);
+    connect(chain, &QPushButton::toggled, m_view, &MoleculeView::setChainDrawing);
+    auto *newChain = new QPushButton(QStringLiteral("사슬 종료"), m_drawBar);
+    newChain->setObjectName(QStringLiteral("EndDrawingChainButton"));
+    newChain->setToolTip(QStringLiteral("현재 사슬을 끝내고 새 위치에서 그리기 (Esc)"));
+    sizeButton(newChain);
+    tools->addWidget(newChain, 2, 0);
+    connect(newChain, &QPushButton::clicked, m_view, &MoleculeView::endDrawingChain);
+    auto *charge = new QSpinBox(m_drawBar);
+    charge->setObjectName(QStringLiteral("DrawFormalCharge"));
+    charge->setRange(-4, 4);
+    charge->setPrefix(QStringLiteral("전하: "));
+    charge->setAccessibleName(QStringLiteral("원자 형식 전하"));
+    charge->setFixedHeight(sidebarButtonSize);
+    charge->setMinimumWidth(0);
+    tools->addWidget(charge, 2, 1);
 
+    auto *recentRow = new QHBoxLayout;
+    recentRow->setSpacing(4);
+    layout->insertLayout(3, recentRow);
+    recentRow->addWidget(new QLabel(QStringLiteral("최근"), m_drawBar));
+    QVector<QPushButton *> recentButtons;
+    for (int i = 0; i < 4; ++i) {
+        auto *button = new QPushButton(m_drawBar);
+        button->setObjectName(QStringLiteral("DrawRecentElement_%1").arg(i + 1));
+        button->setCheckable(true);
+        sizeButton(button);
+        recentRow->addWidget(button, 1);
+        recentButtons.push_back(button);
+        connect(button, &QPushButton::clicked, m_drawBar, [this, button] {
+            m_drawElement->setCurrentText(button->text());
+            activateDrawingTool();
+        });
+    }
+    const auto refreshRecent = [element = m_drawElement, recentButtons] {
+        const auto list = QSettings().value("drawing/recentElements").toStringList();
+        for (int i = 0; i < recentButtons.size(); ++i) {
+            auto *button = recentButtons[i];
+            const QString symbol = i < list.size() ? list[i] : QString();
+            button->setVisible(!symbol.isEmpty());
+            button->setText(symbol);
+            button->setAccessibleName(QStringLiteral("최근 원소: %1").arg(symbol));
+            button->setToolTip(QStringLiteral("원소 선택: %1").arg(symbol));
+            button->setChecked(symbol == element->currentText());
+        }
+    };
+    connect(m_drawElement, &QComboBox::currentTextChanged, m_drawBar,
+            [refreshRecent](const QString &symbol) {
+        if (atomicNumberFor(symbol) < 1) return;
+        auto list = QSettings().value("drawing/recentElements").toStringList();
+        list.removeAll(symbol);
+        list.prepend(symbol);
+        while (list.size() > 8) list.removeLast();
+        QSettings().setValue("drawing/recentElements", list);
+        refreshRecent();
+    });
+    refreshRecent();
+
+    layout->addWidget(new QLabel(QStringLiteral("삽입과 변형"), m_drawBar));
     auto *access = new QHBoxLayout;
     access->setSpacing(4);
     auto *fragments = new QPushButton(QStringLiteral("프래그먼트…"), m_drawBar);
     fragments->setObjectName(QStringLiteral("DrawFragmentBrowserButton"));
-    fragments->setToolTip(QStringLiteral("프래그먼트를 선택해 구조에 삽입합니다."));
-    auto *transform = new QPushButton(QStringLiteral("이동·회전…"), m_drawBar);
-    transform->setObjectName(QStringLiteral("DrawTransformSelectionButton"));
-    transform->setToolTip(QStringLiteral("선택한 원자를 거리·각도로 이동하거나 회전합니다."));
-    for (auto *button : {fragments, transform}) {
-        button->setMinimumWidth(0);
-        button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-        button->setAccessibleName(button->text());
+    fragments->setToolTip(QStringLiteral("프래그먼트를 선택해 구조에 삽입"));
+    auto *lab = new QPushButton(QStringLiteral("리간드…"), m_drawBar);
+    lab->setObjectName(QStringLiteral("LabLigandsButton"));
+    lab->setToolTip(QStringLiteral("리간드 라이브러리에서 선택해 삽입"));
+    for (auto *button : {fragments, lab}) {
+        sizeButton(button);
         access->addWidget(button, 1);
     }
     layout->addLayout(access);
-
-    auto *charge=new QSpinBox(m_drawBar);charge->setObjectName("DrawFormalCharge");charge->setRange(-4,4);charge->setPrefix("전하: ");
-    auto *periodic=new QPushButton(QStringLiteral("주기율표"),m_drawBar);periodic->setObjectName("DrawPeriodicTable");
-    makeSidebarIconButton(periodic, UiIcon::PeriodicTable);
-    tools->addWidget(periodic, 0, 3);
-
-    auto *recent=new QComboBox(m_drawBar);recent->setObjectName("DrawRecentElements");recent->addItem(QStringLiteral("최근 원소"));recent->addItems(QSettings().value("drawing/recentElements").toStringList());recent->setMaximumWidth(100);
-    auto *stateRow = new QHBoxLayout;
-    stateRow->setSpacing(4);
-    stateRow->addWidget(charge, 1);
-    stateRow->addWidget(recent, 1);
-    layout->addLayout(stateRow);
-    connect(recent,&QComboBox::textActivated,m_drawElement,[selector=m_drawElement,view=m_view](const QString&s){int z=atomicNumberFor(s);if(z>0){selector->setCurrentText(s);view->setDrawingElement(z);}});
-    auto *state=new QLabel(m_drawBar);state->setObjectName("DrawStateSummary");state->setWordWrap(true);layout->addWidget(state);
-    auto refresh=[view=m_view,element=m_drawElement,order=m_drawBondOrder,autoH=m_autoHButton,charge,state]{DrawState s;s.element=atomicNumberFor(element->currentText());s.bondOrder=order->currentData().toDouble();s.formalCharge=charge->value();s.autoHydrogen=autoH->isChecked();view->setDrawingBondOrder(s.bondOrder);state->setText(QString("원소: %1 · 결합: %2 · 전하: %3 · 자동 수소: %4").arg(elementSymbol(s.element),s.bondOrder==0?"자동":QString::number(s.bondOrder)).arg(s.formalCharge).arg(s.autoHydrogen?"켜짐":"꺼짐")+(view->drawingArmed()?QStringLiteral(" · 그리기 준비"):QStringLiteral(" · 도구 선택 대기")));};
-    connect(m_view,&MoleculeView::drawingToolChanged,m_drawBar,[refresh](bool){refresh();});
-    connect(charge,qOverload<int>(&QSpinBox::valueChanged),m_drawBar,[refresh](int){refresh();});
-    connect(m_drawBondOrder,qOverload<int>(&QComboBox::currentIndexChanged),m_drawBar,[refresh](int){refresh();});
-    connect(m_autoHButton,&QPushButton::toggled,m_drawBar,[refresh](bool){refresh();});
-    connect(m_drawElement,&QComboBox::currentTextChanged,m_drawBar,[refresh,recent](const QString&s){refresh();if(atomicNumberFor(s)<1)return;QStringList list=QSettings().value("drawing/recentElements").toStringList();list.removeAll(s);list.prepend(s);while(list.size()>8)list.removeLast();QSettings().setValue("drawing/recentElements",list);QSignalBlocker block(recent);recent->clear();recent->addItem(QStringLiteral("최근 원소"));recent->addItems(list);});refresh();
-
+    auto *transform = new QPushButton(QStringLiteral("이동·회전…"), m_drawBar);
+    transform->setObjectName(QStringLiteral("DrawTransformSelectionButton"));
+    transform->setToolTip(QStringLiteral("선택한 원자를 거리와 각도로 이동하거나 회전"));
+    sizeButton(transform);
+    layout->addWidget(transform);
+    auto *state = new QLabel(m_drawBar);
+    state->setObjectName(QStringLiteral("DrawStateSummary"));
+    state->setWordWrap(true);
+    layout->addWidget(state);
+    const auto refresh = [view = m_view, element = m_drawElement, order = m_drawBondOrder,
+                          autoH = m_autoHButton, chain, select, arm, erase, state] {
+        view->setDrawingBondOrder(order->currentData().toDouble());
+        select->setChecked(!view->drawingArmed() && !view->drawingEraseMode());
+        arm->setChecked(view->drawingArmed());
+        erase->setChecked(view->drawingEraseMode());
+        chain->setText(chain->isChecked() ? QStringLiteral("연속 그리기 켜짐") : QStringLiteral("연속 그리기 꺼짐"));
+        autoH->setText(autoH->isChecked() ? QStringLiteral("자동 수소 켜짐") : QStringLiteral("자동 수소 꺼짐"));
+        chain->setAccessibleName(chain->text());
+        autoH->setAccessibleName(autoH->text());
+        if (view->drawingEraseMode())
+            state->setText(QStringLiteral("원자나 결합 클릭: 삭제 / Ctrl+Z: 되돌리기"));
+        else if (view->drawingArmed())
+            state->setText(QStringLiteral("%1 그리기: %2\nEsc: 사슬 종료 / Alt: 자유 배치")
+                .arg(element->currentText(), chain->isChecked() ? QStringLiteral("클릭으로 사슬 연장") : QStringLiteral("클릭: 원자 / 드래그: 결합")));
+        else
+            state->setText(QStringLiteral("클릭: 선택 / 오른쪽 드래그: 화면 회전"));
+    };
+    connect(m_view, &MoleculeView::drawingToolChanged, m_drawBar, [refresh](bool) { refresh(); });
+    connect(m_drawElement, &QComboBox::currentTextChanged, m_drawBar, [refresh](const QString &) { refresh(); });
+    connect(m_drawBondOrder, qOverload<int>(&QComboBox::currentIndexChanged), m_drawBar, [refresh](int) { refresh(); });
+    connect(m_autoHButton, &QPushButton::toggled, m_drawBar, [refresh](bool) { refresh(); });
+    connect(chain, &QPushButton::toggled, m_drawBar, [refresh](bool) { refresh(); });
+    refresh();
 }
 void MainWindow::connectEditorControls() {
     auto *lab=m_drawBar->findChild<QPushButton *>("LabLigandsButton");

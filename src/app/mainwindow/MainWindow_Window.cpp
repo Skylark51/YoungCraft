@@ -110,7 +110,7 @@ bool MainWindow::isRetainedClosedWindow() const {
 void MainWindow::keyPressEvent(QKeyEvent *event) {
     const bool input = isTextInputFocused();
     if(!input && m_drawingMode && !(event->modifiers() & (Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))) {
-        if(event->key()==Qt::Key_Escape){m_view->endDrawingChain();m_view->setProperty("pendingFragment",QString());m_view->setProperty("pendingCenter",0);m_view->clearInsertionPreview();event->accept();return;}
+        if(event->key()==Qt::Key_Escape){if(m_view->drawingEraseMode())m_view->setDrawingArmed(false);m_view->endDrawingChain();m_view->setProperty("pendingFragment",QString());m_view->setProperty("pendingCenter",0);m_view->clearInsertionPreview();event->accept();return;}
         if(event->key()>=Qt::Key_1&&event->key()<=Qt::Key_3){m_drawBondOrder->setCurrentIndex(m_drawBondOrder->findData(double(event->key()-Qt::Key_0)));activateDrawingTool();event->accept();return;}
         if(!event->text().isEmpty()&&event->text()[0].isLetter()){
             qint64 now=QDateTime::currentMSecsSinceEpoch();QString buffer=m_drawBar->property("elementBuffer").toString();

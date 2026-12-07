@@ -14,7 +14,8 @@ enum class UiIcon {
     EditAtoms, EditBonds, InsertFragment, PeriodicTable, Calculate, Optimize,
     Geometry, Frequency, Scan, Irc, Spectrum, Orbital, ImageCopy, ImageSave,
     Export, Library, Style, Show, Hide, Lock, Save, Copy, Measure,
-    Play, Pause, Stop, Apply, Reset
+    Play, Pause, Stop, Apply, Reset,
+    BondSingle, BondDouble, BondTriple, BondAromatic
 };
 
 namespace uiIconDetail {
@@ -47,6 +48,19 @@ inline void drawGlyph(QPainter &p, UiIcon icon) {
         atom(20, 4);
     };
     switch (icon) {
+    case UiIcon::BondSingle:
+        line(3, 12, 21, 12);
+        break;
+    case UiIcon::BondDouble:
+        line(3, 9, 21, 9); line(3, 15, 21, 15);
+        break;
+    case UiIcon::BondTriple:
+        line(3, 7, 21, 7); line(3, 12, 21, 12); line(3, 17, 21, 17);
+        break;
+    case UiIcon::BondAromatic:
+        p.drawPolygon(QPolygonF{{12, 2}, {21, 7}, {21, 17}, {12, 22}, {3, 17}, {3, 7}});
+        p.drawEllipse(QPointF(12, 12), 5, 5);
+        break;
     case UiIcon::EditAtoms:
         atom(8, 8, 5);
         p.drawPolygon(QPolygonF{{11, 18}, {19, 10}, {22, 13}, {14, 21}, {10, 22}});

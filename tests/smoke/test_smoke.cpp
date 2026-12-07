@@ -155,6 +155,7 @@ private slots:
     void vdwAndIsometricView();
     void drawingBlankRightClickSelects();
     void drawingToolsOneClickAndKeyboard();
+    void drawingPanelAndEraserWorkflow();
     void drawingToolsPreserveSourceAndFollowTabs();
     void directGeometryToolsAndFixedCore();
     void selectAllAndFragmentRotation();
@@ -406,6 +407,93 @@ void SmokeTest::drawingToolsOneClickAndKeyboard() {
     QVERIFY(w.findChild<QMenu *>("ToolbarMoreMenu")->actions().contains(w.m_outputDock->toggleViewAction()));
     const auto preview = qEnvironmentVariable("YOUNGCRAFT_DRAWING_PREVIEW");
     if (!preview.isEmpty()) QVERIFY(w.grab().save(preview));
+}
+
+void SmokeTest::drawingPanelAndEraserWorkflow() {
+    const auto oldOrg = QCoreApplication::organizationName(), oldApp = QCoreApplication::applicationName();
+    QCoreApplication::setOrganizationName("YoungcraftTest");
+    QCoreApplication::setApplicationName("DrawingPanel");
+    QSettings().clear();
+    auto cleanup = qScopeGuard([&] {
+        QSettings().clear();
+        QCoreApplication::setOrganizationName(oldOrg);
+        QCoreApplication::setApplicationName(oldApp);
+    });
+    MainWindow w; w.resize(1200, 1000); w.show();
+    Molecule molecule;
+    molecule.atoms = {{1, 6, "C", {-1.5f, 0, 0}}, {2, 8, "O", {1.5f, 0, 0}}};
+    molecule.setBond(0, 1, 1);
+    w.newDrawingDocument(molecule);
+    auto *view = w.m_view;
+    view->bestView();
+    auto *erase = w.m_drawBar->findChild<QPushButton *>("EraseDrawingTool");
+    auto *select = w.m_drawBar->findChild<QPushButton *>("SelectDrawingTool");
+    auto *arm = w.m_drawBar->findChild<QPushButton *>("ArmDrawingTool");
+    auto *carbon = w.m_drawBar->findChild<QPushButton *>("QuickElement_C");
+    auto *recent = w.m_drawBar->findChild<QPushButton *>("DrawRecentElement_1");
+    auto *hint = w.m_drawBar->findChild<QLabel *>("DrawStateSummary");
+    QVERIFY(erase && select && arm && carbon && recent && hint);
+    QVERIFY(w.m_drawElement->isHidden() && w.m_drawBondOrder->isHidden());
+    auto *automatic = w.m_drawBar->findChild<QPushButton *>("QuickBond_5");
+    QVERIFY(automatic); automatic->click();
+    QCOMPARE(w.drawState().bondOrder, 0.0);
+    for (int i = 1; i <= 4; ++i) {
+        auto *bond = w.m_drawBar->findChild<QPushButton *>(QString("QuickBond_%1").arg(i));
+        QVERIFY(bond && !bond->icon().isNull());
+        bond->click(); QVERIFY(bond->isChecked() && !automatic->isChecked());
+    }
+    w.m_drawElement->setCurrentText("Fe");
+    QCOMPARE(recent->text(), QString("Fe"));
+    select->click(); recent->click();
+    QVERIFY(view->drawingArmed() && recent->isChecked());
+    QCOMPARE(w.drawState().element, 26);
+    carbon->click();
+    QVERIFY(carbon->isChecked() && arm->isChecked());
+    auto *chain = w.m_drawBar->findChild<QPushButton *>("ContinuousDrawingButton");
+    chain->click(); QVERIFY(chain->text().contains(QStringLiteral("꺼짐")));
+    QVERIFY(hint->text().contains(QStringLiteral("드래그")));
+    chain->click();
+    w.m_autoHButton->click(); QVERIFY(w.m_autoHButton->text().contains(QStringLiteral("켜짐")));
+    w.undoDrawingEdit();
+    w.m_autoHButton->setChecked(false);
+    auto point = [&](const QVector3D &position) {
+        const auto p = view->project(position, view->viewProjection());
+        return QPoint(qRound(p.x()), qRound(p.y()));
+    };
+    erase->click();
+    QVERIFY(view->drawingEraseMode() && erase->isChecked() && !arm->isChecked() && !select->isChecked());
+    QVERIFY(hint->text().contains(QStringLiteral("삭제")));
+    QTest::qWait(80);
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, point({0,0,0}));
+    QCOMPARE(view->molecule().atoms.size(), 2);
+    QCOMPARE(view->molecule().bonds.size(), 0);
+    w.undoDrawingEdit(); QCOMPARE(view->molecule().bonds.size(), 1);
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, point(molecule.atoms[0].position));
+    QCOMPARE(view->molecule().atoms.size(), 1);
+    w.undoDrawingEdit(); QCOMPARE(view->molecule().atoms.size(), 2);
+    QTest::keyClick(view, Qt::Key_Escape);
+    QVERIFY(select->isChecked() && !view->drawingEraseMode());
+    erase->click();
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, QPoint(8,8));
+    QCOMPARE(view->molecule().atoms.size(), 2);
+    QTest::mouseClick(view, Qt::RightButton, Qt::NoModifier, QPoint(8,8));
+    QVERIFY(select->isChecked() && !erase->isChecked() && !view->drawingEraseMode());
+    carbon->click();
+    const QString capture = qEnvironmentVariable("YOUNGCRAFT_DRAW_PANEL_PREVIEW");
+    for (const QSize size : {QSize(1200,1000), QSize(820,640)}) {
+        w.resize(size); QTest::qWait(80);
+        QVERIFY(carbon->width() > 32);
+        QVERIFY(!erase->geometry().intersects(arm->geometry()));
+        QVERIFY(!erase->geometry().intersects(select->geometry()));
+        QVERIFY(w.m_drawBar->rect().contains(erase->geometry()));
+        for (auto *button : {chain, w.m_autoHButton,
+                             w.m_drawBar->findChild<QPushButton *>("EndDrawingChainButton")})
+            QVERIFY(button->fontMetrics().horizontalAdvance(button->text()) + 12 <= button->width());
+        if (!capture.isEmpty()) {
+            QVERIFY(w.grab().save(capture + QString("-%1.png").arg(size.width())));
+            QVERIFY(w.m_drawBar->grab().save(capture + QString("-%1-panel.png").arg(size.width())));
+        }
+    }
 }
 
 void SmokeTest::drawingToolsPreserveSourceAndFollowTabs() {
@@ -2875,9 +2963,7 @@ void SmokeTest::drawingModeCreatesAtomsAndBonds() {
     window.m_drawBar->findChild<QPushButton *>("ArmDrawingTool")->click();
     QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, center);
     QCOMPARE(view->molecule().atoms.size(), 1);
-    QComboBox *element = nullptr;
-    for (QComboBox *candidate : window.findChildren<QComboBox *>(QStringLiteral("DrawElementSelector")))
-        if (candidate->isVisible()) element = candidate;
+    auto *element = window.m_drawBar->findChild<QComboBox *>(QStringLiteral("DrawElementSelector"));
     QVERIFY(element);
     element->setCurrentText(QStringLiteral("O"));
     const QPoint second = center + QPoint(90, 0);
@@ -2913,17 +2999,13 @@ void SmokeTest::drawingModeCreatesAtomsAndBonds() {
     QVERIFY(view->molecule().bonds[0].manual);
     QVERIFY((view->molecule().atoms[1].position - previewPosition).length() < 0.02f);
     element->setCurrentText(QStringLiteral("N"));
-    QPushButton *replace = nullptr;
-    for (QPushButton *candidate : window.findChildren<QPushButton *>())
-        if (candidate->isVisible() && (candidate->text() == QStringLiteral("선택 원자 → 현재 원소") || candidate->accessibleName() == QStringLiteral("선택 원자 → 현재 원소"))) replace = candidate;
+    auto *replace = window.m_drawBar->findChild<QPushButton *>("Document_replaceAtom");
     QVERIFY(replace);
     replace->click();
     QCOMPARE(view->molecule().atoms[1].atomicNumber, 7);
     QCOMPARE(view->molecule().atoms[1].element, QStringLiteral("N"));
     QVERIFY(!view->molecule().atoms[1].colorOverride.isValid());
-    QPushButton *finish = nullptr;
-    for (QPushButton *candidate : window.findChildren<QPushButton *>())
-        if (candidate->isVisible() && (candidate->text() == QStringLiteral("그리기 종료") || candidate->accessibleName() == QStringLiteral("그리기 종료"))) finish = candidate;
+    auto *finish = window.m_drawBar->findChild<QPushButton *>("Document_finishDrawing");
     QVERIFY(finish);
     finish->click();
     QTest::keyClick(&window, Qt::Key_D, Qt::ControlModifier);

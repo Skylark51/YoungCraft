@@ -78,7 +78,15 @@ public:
     void setTransformMode(int mode) { m_transformMode=mode; }
     int transformMode() const { return m_transformMode; }
     bool drawingArmed() const { return m_drawingArmed; }
+    bool drawingEraseMode() const { return m_drawingErase; }
+    void setDrawingEraseMode() {
+        setDrawingArmed(false);
+        m_drawingErase = true;
+        setCursor(Qt::CrossCursor);
+        emit drawingToolChanged(false);
+    }
     void setDrawingArmed(bool armed) {
+        m_drawingErase = false;
         m_drawingArmed=armed;
         if(!armed){endDrawingChain();clearInsertionPreview();setProperty("pendingFragment",QString());setProperty("pendingCenter",0);}
         setCursor(armed?Qt::CrossCursor:Qt::ArrowCursor);
@@ -93,8 +101,8 @@ public:
     void endDrawingChain() { m_chainAtom=-1;m_drawStartAtom=-1;m_drawFromCanvas=false;m_ghostActive=false;if(m_previewOverlay)m_previewOverlay->update(); }
     bool bondCentricMode() const { return m_bondCentric; }
     void setBondCentricMode(bool on) { m_bondCentric=on; m_activeBond=-1; }
-    void setFragmentPreview(const Fragment &f) { m_drawingArmed=true; m_insertFragment=f; m_insertPreview=true; m_templatePreview=-1; }
-    void setTemplatePreview(int g) { m_drawingArmed=true; m_templatePreview=g; m_insertPreview=true; }
+    void setFragmentPreview(const Fragment &f) { setDrawingArmed(true); m_insertFragment=f; m_insertPreview=true; m_templatePreview=-1; }
+    void setTemplatePreview(int g) { setDrawingArmed(true); m_templatePreview=g; m_insertPreview=true; }
     void clearInsertionPreview() { m_insertPreview=false; m_templatePreview=-1; if(m_previewOverlay)m_previewOverlay->update(); }
     bool hasGhostBond() const { return m_ghostActive; }
     QVector3D ghostPosition() const { return m_ghostPosition; }
@@ -247,6 +255,7 @@ private:
     bool m_centricRejected=false;
     bool m_drawingMode = false;
     bool m_drawingArmed = false;
+    bool m_drawingErase = false;
     bool m_chainDrawing = false, m_drawFromCanvas = false;
     int m_chainAtom = -1;
     QVector3D m_drawOrigin;

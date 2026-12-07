@@ -353,14 +353,28 @@ void MainWindow::createDocumentUi() {
     m_drawBar = new QWidget(m_drawPanels);
     auto *editorRows = new QVBoxLayout(m_drawBar);
     editorRows->setContentsMargins(0, 4, 0, 0);
+    editorRows->setSpacing(6);
+    const auto drawingButton = [](QPushButton *button) {
+        button->setMinimumWidth(0);
+        button->setFixedHeight(sidebarButtonSize);
+        button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        button->setFocusPolicy(Qt::StrongFocus);
+        button->setAccessibleName(button->text());
+    };
     auto *elementRow = new QHBoxLayout;
     editorRows->addLayout(elementRow);
+    elementRow->addWidget(new QLabel(QStringLiteral("원소"), m_drawBar));
+    elementRow->addStretch();
+    auto *periodic = new QPushButton(QStringLiteral("주기율표…"), m_drawBar);
+    periodic->setObjectName(QStringLiteral("DrawPeriodicTable"));
+    periodic->setToolTip(QStringLiteral("전체 원소에서 선택"));
+    elementRow->addWidget(periodic);
     auto *elements = new QGridLayout;
     editorRows->addLayout(elements);
     elements->setSpacing(4);
-    elements->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    auto *elementLabel = new QLabel(QStringLiteral("원소"), m_drawBar);
-    elementRow->addWidget(elementLabel);
+    for (int column = 0; column < 4; ++column) elements->setColumnStretch(column, 1);
+    // Keep the selectors as the shared state for toolbar presets and keyboard input.
+    // The panel exposes one set of visible buttons for each choice.
     m_drawElement = new QComboBox(m_drawBar);
     m_drawElement->setObjectName(QStringLiteral("DrawElementSelector"));
     for (int z = 1; z <= 118; ++z) m_drawElement->addItem(elementSymbol(z), z);
@@ -368,8 +382,7 @@ void MainWindow::createDocumentUi() {
     m_drawElement->setInsertPolicy(QComboBox::NoInsert);
     m_drawElement->completer()->setCaseSensitivity(Qt::CaseInsensitive);
     m_drawElement->setCurrentText(QStringLiteral("C"));
-    m_drawElement->setFixedWidth(72);
-    elementRow->addWidget(m_drawElement, 1);
+    m_drawElement->hide();
     const QStringList quickElements{QStringLiteral("H"), QStringLiteral("C"), QStringLiteral("N"),
         QStringLiteral("O"), QStringLiteral("B"), QStringLiteral("F"), QStringLiteral("Si"),
         QStringLiteral("P"), QStringLiteral("S"), QStringLiteral("Cl"), QStringLiteral("Br"), QStringLiteral("I")};
@@ -377,8 +390,8 @@ void MainWindow::createDocumentUi() {
     for (const QString &symbol : quickElements) {
         auto *button = new QPushButton(symbol, m_drawBar);
         button->setCheckable(true);
-        sizeSidebarButton(button);
-        button->setToolTip(QStringLiteral("원소 선택 · %1").arg(symbol));
+        drawingButton(button);
+        button->setToolTip(QStringLiteral("원소 선택: %1").arg(symbol));
         button->setObjectName(QStringLiteral("QuickElement_%1").arg(symbol));
         const int position = quickButtons.size();
         elements->addWidget(button, position / 4, position % 4);
@@ -387,12 +400,8 @@ void MainWindow::createDocumentUi() {
             selector->setCurrentText(symbol);
         });
     }
-
     for (QPushButton *button : quickButtons) button->setChecked(button->text() == QStringLiteral("C"));
-    auto *bondLabel = new QLabel(QStringLiteral("결합"), m_drawBar);
-    auto *bondRow = new QHBoxLayout;
-    bondRow->addWidget(bondLabel);
-    editorRows->addLayout(bondRow);
+    editorRows->addWidget(new QLabel(QStringLiteral("결합"), m_drawBar));
     m_drawBondOrder = new QComboBox(m_drawBar);
     m_drawBondOrder->setObjectName(QStringLiteral("DrawBondOrder"));
     m_drawBondOrder->addItem(QStringLiteral("단일"), 1.0);
@@ -401,56 +410,63 @@ void MainWindow::createDocumentUi() {
     m_drawBondOrder->addItem(QStringLiteral("방향족"), 1.5);
     m_drawBondOrder->addItem(QStringLiteral("자동"), 0.0);
     m_drawBondOrder->setCurrentIndex(0);
-    m_drawBondOrder->setFixedWidth(100);
-    bondRow->addWidget(m_drawBondOrder, 1);
+    m_drawBondOrder->hide();
     auto *bondPresets = new QHBoxLayout;
     editorRows->addLayout(bondPresets);
     bondPresets->setSpacing(4);
-    for (int i = 0; i < 4; ++i) {
-        auto *button = new QPushButton(i == 3 ? QStringLiteral("Ar") : QString::number(i + 1), m_drawBar);
+    const UiIcon bondIcons[]{UiIcon::BondSingle, UiIcon::BondDouble, UiIcon::BondTriple, UiIcon::BondAromatic};
+    for (int i = 0; i < 5; ++i) {
+        auto *button = new QPushButton(i == 4 ? QStringLiteral("자동") : QString(), m_drawBar);
         button->setObjectName(QStringLiteral("QuickBond_%1").arg(i + 1));
         button->setCheckable(true);
         button->setChecked(i == 0);
-        sizeSidebarButton(button);
+        drawingButton(button);
+        button->setAccessibleName(m_drawBondOrder->itemText(i));
         button->setToolTip(m_drawBondOrder->itemText(i));
-        bondPresets->addWidget(button);
+        if (i < 4) {
+            button->setIcon(uiIcon(bondIcons[i], button));
+            button->setIconSize(QSize(24, 24));
+        }
+        bondPresets->addWidget(button, 1);
         connect(button, &QPushButton::clicked, m_drawBondOrder, [selector = m_drawBondOrder, i] {
             selector->setCurrentIndex(i);
         });
         connect(m_drawBondOrder, qOverload<int>(&QComboBox::currentIndexChanged), button,
                 [button, i](int index) { button->setChecked(index == i); });
     }
-    bondPresets->addStretch();
-    m_autoHButton = new QPushButton(QStringLiteral("수소 자동 추가"), m_drawBar);
+    editorRows->addWidget(new QLabel(QStringLiteral("그리기 옵션"), m_drawBar));
+    auto *drawTools = new QGridLayout;
+    drawTools->setSpacing(4);
+    drawTools->setColumnStretch(0, 1);
+    drawTools->setColumnStretch(1, 1);
+    editorRows->addLayout(drawTools);
+    m_autoHButton = new QPushButton(QStringLiteral("자동 수소"), m_drawBar);
     m_autoHButton->setObjectName(QStringLiteral("AutoHydrogenButton"));
     m_autoHButton->setCheckable(true);
     m_autoHButton->setChecked(false);
     m_autoHButton->setToolTip(QStringLiteral("구조 편집이 확정될 때 부족한 수소만 자동으로 보정합니다."));
-    auto *drawTools = new QGridLayout;
-    drawTools->setSpacing(4);
-    drawTools->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    editorRows->addLayout(drawTools);
-    sizeSidebarButton(m_autoHButton);
-    m_autoHButton->setAccessibleName(m_autoHButton->text());
-    m_autoHButton->setText(QStringLiteral("H+"));
-    drawTools->addWidget(m_autoHButton, 1, 0);
-
-    auto *replaceAtom = new QPushButton(QStringLiteral("선택 원자 → 현재 원소"), m_drawBar);
-    replaceAtom->setObjectName(QStringLiteral("Document_replaceAtom"));
-    makeSidebarIconButton(replaceAtom, UiIcon::EditAtoms);
-    drawTools->addWidget(replaceAtom, 1, 1);
-
-    auto *deleteAtom = new QPushButton(QStringLiteral("선택 원자 삭제"), m_drawBar);
-    deleteAtom->setObjectName(QStringLiteral("Document_deleteAtom"));
-    makeSidebarIconButton(deleteAtom, QStyle::SP_TrashIcon);
-    drawTools->addWidget(deleteAtom, 1, 2);
-
+    drawingButton(m_autoHButton);
+    drawTools->addWidget(m_autoHButton, 1, 0, 1, 2);
     setupEditorControls(drawTools);
+    auto *selectionTools = new QHBoxLayout;
+    selectionTools->setSpacing(4);
+    auto *replaceAtom = new QPushButton(QStringLiteral("원소 변경"), m_drawBar);
+    replaceAtom->setObjectName(QStringLiteral("Document_replaceAtom"));
+    replaceAtom->setToolTip(QStringLiteral("선택 원자를 현재 원소로 바꾸기"));
+    auto *deleteAtom = new QPushButton(QStringLiteral("선택 삭제"), m_drawBar);
+    deleteAtom->setObjectName(QStringLiteral("Document_deleteAtom"));
+    deleteAtom->setToolTip(QStringLiteral("선택한 원자와 결합 삭제"));
     auto *finishDrawing = new QPushButton(QStringLiteral("그리기 종료"), m_drawBar);
     finishDrawing->setObjectName(QStringLiteral("Document_finishDrawing"));
-
-    makeSidebarIconButton(finishDrawing, UiIcon::Apply);
-    drawTools->addWidget(finishDrawing, 1, 3);
+    finishDrawing->setToolTip(QStringLiteral("그리기 종료 (Ctrl+E)"));
+    for (auto *button : {replaceAtom, deleteAtom}) {
+        drawingButton(button);
+        selectionTools->addWidget(button, 1);
+    }
+    // Put selection commands before the footer hint.
+    editorRows->insertLayout(editorRows->count() - 1, selectionTools);
+    drawingButton(finishDrawing);
+    editorRows->insertWidget(editorRows->count() - 1, finishDrawing);
     m_drawPanels->addWidget(m_drawBar);
     m_mmBar = new QWidget(m_moleculeWorkspace);
     auto *mmLayout = new QVBoxLayout(m_mmBar);
