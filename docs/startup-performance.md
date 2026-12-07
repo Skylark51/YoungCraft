@@ -53,9 +53,12 @@ The comparison also includes the concurrently approved toolbar update.
 - `tools/test_startup_launcher.ps1` checks full and startup-only hashes,
   deferred engine validation, rejected unsafe paths, and manifest binding
   without extracting files or modifying package data.
-- YoungVerifier policy tests: 45 passed. PE binaries are format-checked and
+- YoungVerifier policy tests: 49 passed. PE binaries are format-checked and
   hash-recorded rather than decoded as UTF-8. Literal script-relative
   `Join-Path` calls still trigger recursive inspection of the child script.
+  PowerShell option values are skipped while the actual script stays inspected.
+- The packaging script carries a UTF-8 BOM for Windows PowerShell 5.1 on
+  GitHub runners, where the default code page otherwise breaks Korean strings.
 
 The benchmark helper is `tools/StartupBenchmark.cs`. `--test` runs a native
 test executable on a separate Windows desktop. `--visible` measures startup
