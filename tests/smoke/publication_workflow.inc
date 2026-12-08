@@ -64,6 +64,7 @@ void SmokeTest::publicationResearchStructures() {
 void SmokeTest::publicationShortcutOpensFromEmptyWindow() {
     MainWindow window;window.show();window.activateWindow();QApplication::setActiveWindow(&window);QTest::qWait(100);
     auto *action=window.findChild<QAction*>("OpenMultiCapture");QVERIFY(action);QVERIFY(action->associatedObjects().contains(&window));
-    QTest::keyClick(&window,Qt::Key_F,Qt::ControlModifier|Qt::ShiftModifier);
+    for(auto *candidate:window.findChildren<QAction*>())QVERIFY(!candidate->shortcuts().contains(QKeySequence("Ctrl+Shift+V")));
+    QTest::keyClick(&window,Qt::Key_F,Qt::ControlModifier|Qt::AltModifier);
     QTRY_VERIFY(window.findChild<QDialog*>("MultiCaptureDialog"));auto *dialog=static_cast<MultiCaptureDialog*>(window.findChild<QDialog*>("MultiCaptureDialog"));QVERIFY(dialog->m_sources.isEmpty());QVERIFY(dialog->findChild<QPushButton*>("LoadFigureSession"));dialog->close();
 }

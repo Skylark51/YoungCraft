@@ -2,7 +2,7 @@
 
 ## 논문 그림 / 반응 비교
 
-캡처 메뉴 또는 **Ctrl+Shift+F**에서 논문용 렌더링, 원자 대응과 활성 부위 표시, spin density cube, RC/TS/PC 정렬, 공통 배율 PNG 일괄 저장을 사용합니다. `.ycfigure` 세션 복원, Wiberg 변화 비교, MO cube 공간 겹침 기반 추적, 수치가 연결된 메커니즘 영상도 제공합니다. [사용법과 수학적 기준](docs/publication-workflow.md).
+캡처 메뉴 또는 **Ctrl+Alt+F**에서 논문용 렌더링, 원자 대응과 활성 부위 표시, spin density cube, RC/TS/PC 정렬, 공통 배율 PNG 일괄 저장을 사용합니다. `.ycfigure` 세션 복원, Wiberg 변화 비교, MO cube 공간 겹침 기반 추적, 수치가 연결된 메커니즘 영상도 제공합니다. [사용법과 수학적 기준](docs/publication-workflow.md).
 
 ## 연구 프로젝트 라이브러리 / Reaction Pathway
 

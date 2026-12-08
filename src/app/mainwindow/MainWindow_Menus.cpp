@@ -182,7 +182,7 @@ void MainWindow::createMenus() {
         ->setObjectName(QStringLiteral("CopyStructureImage"));
     add(capture, QStringLiteral("맞춤 캡처 (IRC · TS · IRC)"), QKeySequence(QStringLiteral("Ctrl+Alt+I")), [this] { openReactionCapture(); })
         ->setObjectName(QStringLiteral("CustomStructureCapture"));
-    add(capture, QStringLiteral("논문 그림 / 반응 비교…"), QKeySequence(QStringLiteral("Ctrl+Shift+F")), [this] { openMultiCapture(); })
+    add(capture, QStringLiteral("논문 그림 / 반응 비교…"), QKeySequence(QStringLiteral("Ctrl+Alt+F")), [this] { openMultiCapture(); })
         ->setObjectName(QStringLiteral("OpenMultiCapture"));
     // The toolbar reparents menu access; keep the shortcut associated with this window.
     addAction(findChild<QAction *>(QStringLiteral("OpenMultiCapture")));
