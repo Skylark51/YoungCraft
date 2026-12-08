@@ -184,6 +184,8 @@ void MainWindow::createMenus() {
         ->setObjectName(QStringLiteral("CustomStructureCapture"));
     add(capture, QStringLiteral("논문 그림 / 반응 비교…"), QKeySequence(QStringLiteral("Ctrl+Shift+F")), [this] { openMultiCapture(); })
         ->setObjectName(QStringLiteral("OpenMultiCapture"));
+    // The toolbar reparents menu access; keep the shortcut associated with this window.
+    addAction(findChild<QAction *>(QStringLiteral("OpenMultiCapture")));
 
     edit->addSeparator();
     createBuildMenu();

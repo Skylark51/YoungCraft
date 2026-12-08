@@ -61,3 +61,9 @@ void SmokeTest::publicationResearchStructures() {
     const auto images=d->renderPanels();QCOMPARE(images.size(),3);for(const auto &image:images){QVERIFY(!ImageExporter::contentBounds(image).isEmpty());QCOMPARE(image.width(),768);QCOMPARE(image.size(),images[0].size());}
     const auto preview=qEnvironmentVariable("YOUNGCRAFT_PUBLICATION_RESEARCH_PREVIEW");if(!preview.isEmpty())QVERIFY(d->grab().save(preview));d->close();
 }
+void SmokeTest::publicationShortcutOpensFromEmptyWindow() {
+    MainWindow window;window.show();window.activateWindow();QApplication::setActiveWindow(&window);QTest::qWait(100);
+    auto *action=window.findChild<QAction*>("OpenMultiCapture");QVERIFY(action);QVERIFY(action->associatedObjects().contains(&window));
+    QTest::keyClick(&window,Qt::Key_F,Qt::ControlModifier|Qt::ShiftModifier);
+    QTRY_VERIFY(window.findChild<QDialog*>("MultiCaptureDialog"));auto *dialog=static_cast<MultiCaptureDialog*>(window.findChild<QDialog*>("MultiCaptureDialog"));QVERIFY(dialog->m_sources.isEmpty());QVERIFY(dialog->findChild<QPushButton*>("LoadFigureSession"));dialog->close();
+}

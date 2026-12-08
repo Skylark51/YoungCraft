@@ -120,6 +120,7 @@ private slots:
     void publicationBatchExportKeepsScale();
     void publicationOrbitalAndBondWorkflow();
     void publicationResearchStructures();
+    void publicationShortcutOpensFromEmptyWindow();
     void bundledRuntimeChecksBeforeUse();
     void analysisTabsCreateOnDemandWithLatestData();
     void deferredOrbitalViewBindings();
