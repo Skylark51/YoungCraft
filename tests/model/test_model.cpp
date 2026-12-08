@@ -7,6 +7,7 @@
 #include "render/IsosurfaceBuilder.h"
 #include "animation/AnimationController.h"
 #include "settings/StyleManager.h"
+#include "analysis/PublicationAnalysis.h"
 
 #include <QFile>
 #include <QImageReader>
@@ -19,12 +20,18 @@
 #include <cmath>
 #include <random>
 #include <limits>
+#include <numeric>
 
 using namespace youngcraft;
 
 class ModelTest final : public QObject {
     Q_OBJECT
 private slots:
+    void publicationAssignmentFindsGlobalMinimum();
+    void publicationMappingSurvivesPermutationAndRotation();
+    void publicationAlignmentDegeneracyAndPartialMapping();
+    void publicationOverlapIsPhaseInvariantAndCoverageAware();
+    void publicationWibergAndFocusUseActualData();
     void reactionCapturePathsAlignmentAndPanels();
     void infersBondsAndElements();
     void spatialBondsMatchPairwiseReference();
@@ -46,6 +53,54 @@ private slots:
     void periodicTableMappingAndAtomDeletion();
     void autoHydrogensFollowValenceWithoutRemovingManualHydrogen();
 };
+
+void ModelTest::publicationAssignmentFindsGlobalMinimum() {
+    using namespace publication;
+    QCOMPARE(assignment({{1,2,100},{2,100,100},{100,1,2}}),QVector<int>({1,0,2}));
+    QCOMPARE(assignment({{0,1e9},{1e9,1e9},{1e9,0}}),QVector<int>({0,-1,1}));
+    std::mt19937 rng(41);for(int n=2;n<=6;++n)for(int trial=0;trial<15;++trial){
+        QVector<QVector<double>> cost(n,QVector<double>(n));for(auto &row:cost)for(auto &v:row)v=double(rng()%1000)/10;
+        QVector<int> order(n);std::iota(order.begin(),order.end(),0);double optimum=1e30;
+        do{double value=0;for(int i=0;i<n;++i)value+=cost[i][order[i]];optimum=qMin(optimum,value);}while(std::next_permutation(order.begin(),order.end()));
+        const auto solution=assignment(cost);double value=0;for(int i=0;i<n;++i)value+=cost[i][solution[i]];QVERIFY(std::abs(optimum-value)<1e-8);
+    }
+}
+void ModelTest::publicationMappingSurvivesPermutationAndRotation() {
+    using namespace publication;Molecule reference;
+    reference.atoms={{1,26,"Fe",{0,0,0}},{2,8,"O",{1.7f,0,0}},{3,6,"C",{2.3f,1,0}},{4,6,"C",{-1,2,1}},{5,7,"N",{0,-1,2}}};
+    reference.setBond(0,1,1);reference.setBond(1,2,1);reference.setBond(0,3,1);reference.setBond(0,4,1);
+    auto moving=reference;const QVector<int> permutation{4,2,0,1,3};const auto rotation=QQuaternion::fromEulerAngles(79,-133,27);
+    moving.bonds.clear();for(int i=0;i<5;++i){moving.atoms[i]=reference.atoms[permutation[i]];moving.atoms[i].position=rotation.rotatedVector(moving.atoms[i].position)+QVector3D(8,-2,4);}
+    for(const auto &bond:reference.bonds)moving.setBond(permutation.indexOf(bond.first),permutation.indexOf(bond.second),bond.order);
+    const auto result=match(reference,moving);QCOMPARE(result.referenceToMoving,QVector<int>({2,3,1,4,0}));QCOMPARE(result.ambiguous,0);
+    const auto alignment=fit(reference,moving,result.referenceToMoving);QVERIFY(alignment.rmsd<2e-6);QCOMPARE(alignment.count,5);
+    for(int i=0;i<5;++i)QVERIFY((alignment.point(moving.atoms[result.referenceToMoving[i]].position)-reference.atoms[i].position).length()<3e-6);
+    auto modified=moving;modified.atoms[result.referenceToMoving[1]].position+=QVector3D(.4f,0,0);
+    QVERIFY(fit(reference,modified,result.referenceToMoving).rmsd>.01);
+}
+void ModelTest::publicationAlignmentDegeneracyAndPartialMapping() {
+    using namespace publication;Molecule a;a.atoms={{1,6,"C",{0,0,0}},{2,8,"O",{2,0,0}},{3,7,"N",{0,1,0}}};auto b=a;
+    for(auto &atom:b.atoms)atom.position=QQuaternion::fromEulerAngles(180,0,0).rotatedVector(atom.position)+QVector3D(3,4,5);
+    QVERIFY(fit(a,b,{0,1,2}).rmsd<1e-6);QVERIFY(fit(a,b,{0,1,2},{0,1}).rmsd<1e-6);QVERIFY(fit(a,b,{0,1,2},{2}).rmsd<1e-6);
+    QVERIFY(!validMapping(a,b,{0,0,2}));QVERIFY(!validMapping(a,b,{1,0,2}));QVERIFY(validMapping(a,b,{0,-1,2}));
+    b.atoms.removeLast();QCOMPARE(match(a,b).referenceToMoving,QVector<int>({0,1,-1}));
+    Molecule symmetric;symmetric.atoms={{1,6,"C",{}},{2,1,"H",{1,0,0}},{3,1,"H",{-1,0,0}}};QCOMPARE(match(symmetric,symmetric).ambiguous,2);
+}
+void ModelTest::publicationOverlapIsPhaseInvariantAndCoverageAware() {
+    using namespace publication;CubeGrid a;a.nx=a.ny=a.nz=9;a.origin={-2,-2,-2};a.axisX={.5f,0,0};a.axisY={0,.5f,0};a.axisZ={0,0,.5f};a.valid=true;
+    for(int z=0;z<9;++z)for(int y=0;y<9;++y)for(int x=0;x<9;++x){auto p=a.origin+QVector3D(x*.5f,y*.5f,z*.5f);a.values<<float(p.x()*std::exp(-p.lengthSquared()));}
+    auto b=a;for(auto &v:b.values)v*=-3;const auto value=overlap(a,b);QVERIFY(std::abs(value.cosine+1)<1e-8);QCOMPARE(value.coverage,1.);
+    b.origin+=QVector3D(20,0,0);QVERIFY(!std::isfinite(overlap(a,b).cosine));QCOMPARE(overlap(a,b).coverage,0.);
+    b=a;for(int z=0;z<9;++z)for(int y=0;y<9;++y)for(int x=0;x<9;++x){auto p=a.origin+QVector3D(x*.5f,y*.5f,z*.5f);b.values[(z*9+y)*9+x]=float(p.y()*std::exp(-p.lengthSquared()));}
+    QVERIFY(std::abs(overlap(a,b).cosine)<1e-7);
+    Fit f;f.rotation=QQuaternion::fromEulerAngles(23,47,65);f.movingCenter={1,2,3};f.referenceCenter={-2,4,1};
+    const auto rotated=transformed(a,f);QVERIFY((rotated.origin-f.point(a.origin)).length()<1e-6);QVERIFY((f.inverse(f.point({3,4,5}))-QVector3D(3,4,5)).length()<2e-6);
+}
+void ModelTest::publicationWibergAndFocusUseActualData() {
+    using namespace publication;NboData data;data.wiberg={{1,{"1","2","0.75"}},{2,{"1","2","1.12"}}};QCOMPARE(wiberg(data,1,0),1.12);QVERIFY(!std::isfinite(wiberg(data,0,2)));
+    Molecule m;m.atoms={{1,6,"C",{}},{2,8,"O",{1,0,0}},{3,1,"H",{2,0,0}},{4,6,"C",{5,0,0}}};m.setBond(0,1,1);m.setBond(1,2,1);
+    QCOMPARE(neighborhood(m,{0},0),QSet<int>{0});QCOMPARE(neighborhood(m,{0},1),QSet<int>({0,1}));QCOMPARE(neighborhood(m,{0},2),QSet<int>({0,1,2}));
+}
 
 void ModelTest::autoHydrogensFollowValenceWithoutRemovingManualHydrogen() {
     for (const auto [atomicNumber, valence] : {QPair{7, 3}, QPair{8, 2}, QPair{9, 1},

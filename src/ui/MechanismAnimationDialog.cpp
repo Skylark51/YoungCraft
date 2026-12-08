@@ -497,7 +497,9 @@ void MechanismAnimationDialog::seek(double time) {
     {const QSignalBlocker block(m_slider);m_slider->setValue(qRound(10000*m_time/m_timeline.duration()));}
     {const QSignalBlocker block(m_playerSlider);m_playerSlider->setValue(m_slider->value());}
     const auto caption = reactionName.isEmpty() ? m_timeline.caption(m_coordinate->mappedTime(m_time)) : reactionName;
-    m_caption->setText(QStringLiteral("%1   ·   %2 / %3 s").arg(caption).arg(m_time,0,'f',2).arg(m_timeline.duration(),0,'f',2));
+    const auto analysis=m_timeline.analysisCaption(m_coordinate->mappedTime(m_time));
+    m_caption->setText(QStringLiteral("%1   ·   %2 / %3 s").arg(caption).arg(m_time,0,'f',2).arg(m_timeline.duration(),0,'f',2)+(analysis.isEmpty()?QString():"\n"+analysis));
+    m_caption->setWordWrap(true);m_playerCaption->setWordWrap(true);
     m_playerCaption->setText(m_coordinate->impactFlash(m_time)>0?m_caption->text()+QStringLiteral("  ·  장벽 충돌"):m_caption->text());
 }
 void MechanismAnimationDialog::showPlaybackWindow() {
@@ -1157,6 +1159,12 @@ QImage MechanismAnimationDialog::renderOutputFrame(double time,QSize size,bool t
     m_view->setCameraState(camera);
     auto image=m_view->imageAtSize({structureWidth,structureHeight},transparent,true);
     if(image.isNull())return {};
+    const auto quantities=m_timeline.analysisCaption(m_coordinate->mappedTime(time));
+    if(m_captions->isChecked()&&!quantities.isEmpty()) {
+        QPainter p(&image);auto font=p.font();font.setPixelSize(qMax(12,structureWidth/65));p.setFont(font);
+        const QRect box(10,8,structureWidth-20,qMax(48,structureHeight/5));
+        p.fillRect(box,QColor(255,255,255,225));p.setPen(QColor(25,35,45));p.drawText(box.adjusted(8,4,-8,-4),Qt::AlignTop|Qt::TextWordWrap,quantities);
+    }
     const auto reactionName = reactionCaptionAt(time);
     if(combined) {
         QImage full(size,QImage::Format_ARGB32_Premultiplied);

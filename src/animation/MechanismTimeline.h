@@ -40,6 +40,7 @@ public:
     const QVector<QVector<int>> &mappings() const { return m_mappings; }
     QStringList summaries() const { return m_summaries; }
     QString caption(double seconds) const;
+    QString analysisCaption(double seconds) const;
     void emphasize(const QSet<int> &keep, int mode); // 0 hide others; 1 dim others; 2 restore.
     void park(const QSet<int> &tracks, double start, double seconds = 1.2);
     static QByteArray saveProject(const QVector<MechanismStep> &steps, const MechanismOptions &options);
@@ -51,6 +52,8 @@ private:
         QVector<QVector3D> positions;
         QVector<float> presence;
         QVector<Bond> bonds;
+        QVector<double> spin;
+        double energy=kNaN;
     };
     QMap<quint64,QVector<int>> cleavageNodes(int stage) const;
     QVector<Node> m_nodes;
@@ -61,6 +64,9 @@ private:
     QVector<Atom> m_tracks;
     QVector<QVector<int>> m_mappings;
     QStringList m_names, m_summaries;
+    bool m_analysisAnnotations=false;
+    QVector<int> m_analysisTracks;
+    QVector<QPair<int,int>> m_analysisPairs;
     QVector<bool> m_visible;
     QVector<float> m_opacity;
     MechanismOptions m_options;

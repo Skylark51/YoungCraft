@@ -140,7 +140,7 @@ QMatrix4x4 MoleculeView::viewProjection() const {
     // A narrower requested capture must retain the full interactive horizontal view.
     // Widen its vertical frustum instead of resizing the widget or changing the camera.
     const float displayAspect=height()>0 ? float(width())/height() : 1.0f;
-    const float captureFit=m_captureSize.isEmpty() ? 1.0f : qMax(1.0f,displayAspect/qMax(.001f,aspect));
+    const float captureFit=m_captureSize.isEmpty() || property("publicationCapture").toBool() ? 1.0f : qMax(1.0f,displayAspect/qMax(.001f,aspect));
     if (m_style.perspective) {
         const float fov=qRadiansToDegrees(2.0f*std::atan(std::tan(qDegreesToRadians(qBound(20.0f,m_style.perspectiveFov,70.0f))*.5f)*captureFit));
         projection.perspective(fov, aspect, 0.01f,

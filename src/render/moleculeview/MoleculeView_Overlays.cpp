@@ -140,6 +140,7 @@ void MoleculeView::drawLabels(const QMatrix4x4 &vp, QPainter *overlayPainter) {
         if (m_style.showElementSymbols)
             atomLabel = atom.atomicNumber > 0 ? elementSymbol(atom.atomicNumber) : atom.element;
         if (showNumber) atomLabel += QString::number(atom.index > 0 ? atom.index : i + 1);
+        if (showNumber && !atom.label.isEmpty()) atomLabel=atom.label;
         if (!atomLabel.isEmpty()) {
             QFont labelFont = font;
             labelFont.setBold(true);
@@ -292,7 +293,7 @@ void MoleculeView::drawDetailedAnalysis(const QMatrix4x4 &vp, QPainter *overlayP
     for (int i = 0; (showSpin || showNbo) && i < atomBounds.size(); ++i) {
         const auto &box = atomBounds[i];
         if (!inAnalysis[i] || !viewport.intersects(box)) continue;
-        const double spin = m_analysisSpin.value(i, kNaN);
+        const double spin = m_analysisSpin.value(i, m_molecule.atoms[i].spinDensity);
         const double nbo = m_analysisNbo.value(i, kNaN);
         QVector<QPair<QString, QColor>> rows;
         if (showSpin)
@@ -325,10 +326,17 @@ void MoleculeView::drawDetailedAnalysis(const QMatrix4x4 &vp, QPainter *overlayP
             if (dy * dy >= best) continue;
             for (qreal x = viewport.left(); x + label.size.width() <= viewport.right(); x += step) {
                 const qreal dx = x - label.preferred.x();
-                const qreal score = dx * dx + dy * dy;
+                const qreal ax=x+label.size.width()/2-label.anchor.x(),ay=y+label.size.height()/2-label.anchor.y();
+                qreal score = dx * dx + dy * dy + .1*(ax*ax+ay*ay);
                 if (score >= best) continue;
                 const QRectF candidate(QPointF(x, y), label.size);
                 if (!blocked.intersects(candidate.adjusted(-2, -2, 2, 2).toAlignedRect())) {
+                    const QLineF leader(candidate.center(),label.anchor);
+                    for(const auto &placed:labels)if(placed.leader&&!placed.box.isEmpty()){
+                        QPointF crossing;
+                        if(leader.intersects(QLineF(placed.box.center(),placed.anchor),&crossing)==QLineF::BoundedIntersection)score+=400;
+                    }
+                    if(score>=best)continue;
                     best = score;
                     nearest = QPointF(x, y);
                 }

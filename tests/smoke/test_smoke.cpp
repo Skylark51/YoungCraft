@@ -116,6 +116,10 @@ static QToolButton *toolButtonForAction(QWidget *parent, QAction *action) {
 class SmokeTest final : public QObject {
     Q_OBJECT
 private slots:
+    void publicationFigureWorkflow();
+    void publicationBatchExportKeepsScale();
+    void publicationOrbitalAndBondWorkflow();
+    void publicationResearchStructures();
     void bundledRuntimeChecksBeforeUse();
     void analysisTabsCreateOnDemandWithLatestData();
     void deferredOrbitalViewBindings();
@@ -6173,6 +6177,7 @@ void SmokeTest::nativeNtoSidebarWorkflow() {
 }
 
 #include "ux_review_workflow.inc"
+#include "publication_workflow.inc"
 #include "ux_public_corpus.inc"
 #include "ux_save_workflow.inc"
 #include "ux_analysis_workflow.inc"

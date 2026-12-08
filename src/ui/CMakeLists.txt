@@ -1,6 +1,8 @@
 add_library(youngcraft_ui STATIC
     ReactionCaptureDialog.cpp
     MultiCaptureDialog.cpp
+    PublicationControls.cpp
+    FigureSession.cpp
     MechanismAnimationDialog.cpp
     ReactionCoordinateWidget.cpp
     ReactionCoordinateWidget.h

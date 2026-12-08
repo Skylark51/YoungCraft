@@ -111,7 +111,7 @@ MechanismStep MechanismStep::fromCalculation(const CalculationData &data,bool us
         }
     };
     collect(data.scanPoints);collect(data.ircPoints);
-    QJsonArray energies,relativeEnergies;
+    QJsonArray energies,relativeEnergies,spins;
     for(int index:indices)if(index>=0&&index<data.frames.size()&&data.frames[index].coordinates.size()==step.molecule.atoms.size()) {
         step.frames.push_back(data.frames[index].coordinates);
         double value=data.frames[index].metrics.energyHartree;
@@ -119,8 +119,10 @@ MechanismStep MechanismStep::fromCalculation(const CalculationData &data,bool us
         const double kcal=relative.value(index,kNaN);
         energies.append(std::isfinite(value)?QJsonValue(value):QJsonValue());
         relativeEnergies.append(std::isfinite(kcal)?QJsonValue(kcal):QJsonValue());
+        QJsonArray frameSpin;for(double value:data.frames[index].mullikenSpin)frameSpin.append(std::isfinite(value)?QJsonValue(value):QJsonValue());spins.append(frameSpin);
     }
     if(!energies.isEmpty())step.presentation["sourceEnergiesHartree"]=energies;
+    if(!spins.isEmpty())step.presentation["sourceSpins"]=spins;
     if(!relative.isEmpty())step.presentation["sourceEnergiesKcal"]=relativeEnergies;
     if(step.frames.isEmpty()) { QVector<QVector3D> frame;for(const auto&a:step.molecule.atoms)frame.push_back(a.position);step.frames.push_back(frame); }
     if(!step.frames.isEmpty())for(int i=0;i<step.molecule.atoms.size();++i)step.molecule.atoms[i].position=step.frames.last()[i];
@@ -183,7 +185,19 @@ bool MechanismTimeline::build(const QVector<MechanismStep> &steps,const Mechanis
         for(int f=0;f<frames.size();++f) {
             if(stage>0||f>0)time+=steps[stage].travelSeconds()/qMax(1,int(frames.size())-(stage==0?1:0));
             Node node;node.time=time;node.step=stage;node.positions.resize(built.trackCount());node.presence.fill(0,built.trackCount());
-            for(int i=0;i<map.size();++i){node.positions[map[i]]=frames[f][i];node.presence[map[i]]=1;}
+            node.spin.fill(kNaN,built.trackCount());
+            const int sourceFrame=steps[stage].reversed?int(frames.size())-1-f:f;
+            const auto sourceSpins=steps[stage].presentation["sourceSpins"].toArray();
+            const auto sourceEnergies=steps[stage].presentation["sourceEnergiesHartree"].toArray();
+            const auto spin=sourceFrame<sourceSpins.size()?sourceSpins.at(sourceFrame).toArray():QJsonArray{};
+            const auto energy=sourceFrame<sourceEnergies.size()?sourceEnergies.at(sourceFrame):QJsonValue{};
+            node.energy=energy.isDouble()?energy.toDouble():steps[stage].presentation["sourceEnergyHartree"].toDouble(kNaN);
+            for(int i=0;i<map.size();++i){node.positions[map[i]]=frames[f][i];node.presence[map[i]]=1;node.spin[map[i]]=spin.size()==map.size()?spin[i].toDouble(kNaN):steps[stage].molecule.atoms[i].spinDensity;}
+            if(steps[stage].presentation["analysisAnnotations"].toBool()){
+                built.m_analysisAnnotations=true;
+                if(built.m_analysisTracks.isEmpty())for(const auto &id:steps[stage].presentation["analysisTracks"].toArray())if(id.toInt(-1)>=0&&id.toInt()<map.size())built.m_analysisTracks<<map[id.toInt()];
+                if(built.m_analysisPairs.isEmpty())for(const auto &pair:steps[stage].presentation["analysisPairs"].toArray()){const auto ids=pair.toArray();if(ids.size()==2&&ids[0].toInt(-1)>=0&&ids[1].toInt(-1)>=0&&ids[0].toInt()<map.size()&&ids[1].toInt()<map.size())built.m_analysisPairs<<qMakePair(map[ids[0].toInt()],map[ids[1].toInt()]);}
+            }
             auto topology=steps[stage].molecule;
             if(frames.size()>1){for(int i=0;i<map.size();++i)topology.atoms[i].position=frames[f][i];topology.rebuildBonds(1.25,true,true,false);}
             for(auto bond:topology.bonds)if(bond.first>=0&&bond.second>=0&&bond.first<map.size()&&bond.second<map.size()) {
@@ -319,6 +333,8 @@ Molecule MechanismTimeline::sample(double time) const {
             if(right+1<m_nodes.size()){const auto&n=m_nodes[right+1];vb[axis]=tangent(delta,float((n.positions[i][axis]-b.positions[i][axis])/(n.time-b.time)),dt,n.time-b.time);}
         }
         auto &atom=result.atoms[i];atom.position=a.positions[i]*h00+va*float(dt)*h10+b.positions[i]*h01+vb*float(dt)*h11;
+        const double sa=a.spin.value(i,kNaN),sb=b.spin.value(i,kNaN);
+        atom.spinDensity=u<=1e-6f?sa:u>=1-1e-6f?sb:std::isfinite(sa)&&std::isfinite(sb)?(1-e)*sa+e*sb:kNaN;
         atom.displayOpacity=((1-e)*a.presence[i]+e*b.presence[i])*m_opacity[i];
         atom.visible=m_visible[i]&&atom.displayOpacity>.001f;
     }
@@ -388,6 +404,18 @@ QString MechanismTimeline::caption(double time) const {
     if(it==m_nodes.cend())return m_names.last();
     const int before=(it-1)->step,after=it->step;
     return before==after?m_names[after]:m_names[before]+QStringLiteral(" → ")+m_names[after];
+}
+QString MechanismTimeline::analysisCaption(double time) const {
+    if(!m_analysisAnnotations||m_nodes.size()<2)return {};
+    time=qBound(0.,time,duration());auto it=std::upper_bound(m_nodes.cbegin(),m_nodes.cend(),time,[](double t,const Node&n){return t<n.time;});
+    const int right=qBound(1,int(it-m_nodes.cbegin()),int(m_nodes.size())-1);const auto &a=m_nodes[right-1],&b=m_nodes[right];const double u=qBound(0.,(time-a.time)/(b.time-a.time),1.);
+    const bool exact=u<1e-6||u>1-1e-6||(a.step==b.step&&a.positions==b.positions);QStringList text{exact?QStringLiteral("입력 프레임"):QStringLiteral("보간 프레임")};
+    const double energy=u<1e-6?a.energy:u>1-1e-6?b.energy:std::isfinite(a.energy)&&std::isfinite(b.energy)?(1-u)*a.energy+u*b.energy:kNaN;
+    if(std::isfinite(energy))text<<QStringLiteral("E = %1 Eh%2").arg(energy,0,'f',6).arg(exact?QString():QStringLiteral(" (선형 보간)"));
+    const auto molecule=sample(time);int count=0;for(int id:m_analysisTracks)if(id>=0&&id<molecule.atoms.size()&&molecule.atoms[id].visible&&std::isfinite(molecule.atoms[id].spinDensity)){
+        text<<QStringLiteral("ρ(%1%2) = %3").arg(molecule.atoms[id].element).arg(id+1).arg(molecule.atoms[id].spinDensity,0,'f',3);if(++count==3)break;}
+    count=0;for(const auto &[first,second]:m_analysisPairs)if(first<molecule.atoms.size()&&second<molecule.atoms.size()&&molecule.atoms[first].visible&&molecule.atoms[second].visible){text<<QStringLiteral("d(%1,%2) = %3 Å").arg(first+1).arg(second+1).arg(molecule.atoms[first].position.distanceToPoint(molecule.atoms[second].position),0,'f',3);if(++count==3)break;}
+    return text.join(" / ");
 }
 void MechanismTimeline::emphasize(const QSet<int>&keep,int mode) {
     m_visible.resize(trackCount());m_opacity.resize(trackCount());
