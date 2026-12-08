@@ -91,18 +91,20 @@ void MainWindow::openReactionCapture() {
 
 void MainWindow::openMultiCapture() {
     QVector<CaptureSource> sources;
-    int windowNumber=0;
-    for(auto *widget:QApplication::topLevelWidgets()) {
-        auto *window=qobject_cast<MainWindow *>(widget);if(!window||window->isRetainedClosedWindow())continue;
-        ++windowNumber;
+    QVector<MainWindow *> windows{this};
+    for(auto *widget:QApplication::topLevelWidgets())if(auto *window=qobject_cast<MainWindow *>(widget);window&&window!=this&&!window->isRetainedClosedWindow())windows<<window;
+    for(auto *window:windows) {
         for(int i=0;i<window->m_documentTabs->count();++i) {
             const auto document=window->m_documents.value(window->m_documentTabs->widget(i));
             if(!document || !document->view || document->view->molecule().isEmpty())continue;
             auto *view=document->view;
-            sources.push_back({QStringLiteral("창 %1%2 · %3").arg(windowNumber).arg(window==this?QStringLiteral(" (현재 창)"):QString(),window->m_documentTabs->tabText(i)),view->molecule(),view->style(),view->cameraState()});
+            auto data=document->data;auto snapshot=view->molecule();const int current=window->m_documentTabs->currentIndex()==i?window->m_currentFrame:document->frame;
+            if(current>=0&&current<data.frames.size()){const auto frame=data.frames[current];for(int atom=0;atom<snapshot.atoms.size();++atom)if(frame.mullikenSpin.size()==snapshot.atoms.size())snapshot.atoms[atom].spinDensity=frame.mullikenSpin[atom];
+                data.frames={frame};data.scfEnergies.clear();if(std::isfinite(frame.metrics.energyHartree))data.scfEnergies<<frame.metrics.energyHartree;}
+            data.molecule=snapshot;
+            sources.push_back({QFileInfo(document->path).completeBaseName().isEmpty()?window->m_documentTabs->tabText(i):QFileInfo(document->path).completeBaseName(),snapshot,view->style(),view->cameraState(),data});
         }
     }
-    if(sources.isEmpty()){setStatus(QStringLiteral("먼저 캡처할 구조를 열어주세요."));return;}
     (new MultiCaptureDialog(sources,this))->show();
 }
 

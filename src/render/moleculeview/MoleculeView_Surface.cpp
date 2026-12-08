@@ -19,13 +19,13 @@
 
 namespace youngcraft {
 
-void MoleculeView::setCubeGrid(const std::shared_ptr<const CubeGrid> &grid, float isoValue) {
+void MoleculeView::setCubeGrid(const std::shared_ptr<const CubeGrid> &grid, float isoValue, bool fitSurface) {
     const bool isoChanged = isoValue > 0 && m_style.isoValue != isoValue;
     if (isoValue > 0) m_style.isoValue = isoValue;
     if (m_cubeGrid == grid) { if (isoChanged) rebuildIsosurfaces(); return; }
     m_potentialGrid.reset();
     m_cubeGrid = grid;
-    m_fitNewSurface = bool(grid) && !m_positiveSurface;
+    m_fitNewSurface = fitSurface && bool(grid) && !m_positiveSurface;
     ++m_surfaceGeneration;
     if (grid && grid->valid) rebuildIsosurfaces();
     else {

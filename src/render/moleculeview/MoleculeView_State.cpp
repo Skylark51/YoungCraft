@@ -181,7 +181,7 @@ QSize MoleculeView::renderPixelSize() const {
 
 QSizeF MoleculeView::renderLogicalSize() const {
     if (m_captureSize.isEmpty()) return QSizeF(size());
-    const qreal logicalHeight = qMax(1, height());
+    const qreal logicalHeight = property("publicationCapture").toBool()?600:qMax(1, height());
     return QSizeF(logicalHeight * m_captureSize.width() / m_captureSize.height(), logicalHeight);
 }
 

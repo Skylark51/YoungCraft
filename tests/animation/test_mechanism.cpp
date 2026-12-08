@@ -23,6 +23,13 @@ MechanismOptions raw() {MechanismOptions o;o.align=false;o.preserveBonds=false;r
 class MechanismTest final:public QObject {
     Q_OBJECT
 private slots:
+    void analysisTracksFollowMappedSpinAndEnergy() {
+        auto a=step(0),b=step(0);a.molecule.atoms[0].spinDensity=.8;b.molecule.atoms[0].spinDensity=-.2;b.molecule.atoms[1].position.setX(1.8f);
+        QJsonArray pairs;pairs.append(QJsonArray{0,1});a.presentation["analysisAnnotations"]=true;a.presentation["analysisTracks"]=QJsonArray{0};a.presentation["analysisPairs"]=pairs;a.presentation["sourceEnergyHartree"]=-100.;b.presentation["sourceEnergyHartree"]=-99.;
+        MechanismTimeline t;QVERIFY(t.build({a,b},raw()));QCOMPARE(t.sample(0).atoms[0].spinDensity,.8);QCOMPARE(t.sample(2).atoms[0].spinDensity,-.2);QVERIFY(std::abs(t.sample(1).atoms[0].spinDensity-.3)<1e-6);QVERIFY(t.analysisCaption(1).contains(QStringLiteral("보간")));QVERIFY(t.analysisCaption(0).contains("-100.000000"));QVERIFY(t.analysisCaption(2).contains("1.800"));
+        b.molecule.atoms[0].spinDensity=kNaN;QVERIFY(t.build({a,b},raw()));QVERIFY(!std::isfinite(t.sample(1).atoms[0].spinDensity));
+        QVector<MechanismStep> restored;MechanismOptions opts;QVERIFY(MechanismTimeline::loadProject(MechanismTimeline::saveProject({a,b},raw()),restored,opts));QVERIFY(t.build(restored,opts));QVERIFY(t.analysisCaption(0).contains("0.800"));
+    }
     void endpointsAndSmoothVelocity() {
         MechanismTimeline t;QString error;QVERIFY2(t.build({step(0),step(2),step(5)},raw(),&error),qPrintable(error));
         QCOMPARE(t.duration(),4.);QCOMPARE(t.sample(0).atoms[0].position.x(),0.f);QCOMPARE(t.sample(2).atoms[0].position.x(),2.f);QCOMPARE(t.sample(4).atoms[0].position.x(),5.f);

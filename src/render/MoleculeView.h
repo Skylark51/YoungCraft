@@ -39,6 +39,7 @@ public:
     void setAnimationMolecule(const Molecule &molecule);
     void setAtomVisibility(const QVector<bool> &visibility);
     void setAtomDisplay(const Molecule &appearance);
+    void setPresentationLabels(const QStringList &labels) { for(int i=0;i<m_molecule.atoms.size();++i)m_molecule.atoms[i].label=labels.value(i);update();if(m_previewOverlay)m_previewOverlay->update(); }
     enum class FragmentDisplay { All, HideOthers, FadeOthers };
     enum class AnalysisLabel { MullikenSpin, NboCharge, BondLength };
     bool detailedAnalysis() const { return m_detailedAnalysis; }
@@ -52,7 +53,7 @@ public:
     void setCoordinates(const QVector<QVector3D> &coordinates);
     void setFrequencyMode(const FrequencyMode *mode);
     bool hasFrequencyMode() const { return !m_frequencyDisplacements.isEmpty(); }
-    void setCubeGrid(const std::shared_ptr<const CubeGrid> &grid, float isoValue = -1.0f);
+    void setCubeGrid(const std::shared_ptr<const CubeGrid> &grid, float isoValue = -1.0f, bool fitSurface = true);
     void clearCubeGrid();
     void setPotentialGrid(std::shared_ptr<const CubeGrid> grid, double minimum, double maximum, QColor low, QColor high);
     void setStyle(const RenderStyle &style);

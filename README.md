@@ -1,5 +1,9 @@
 # Youngcraft
 
+## 논문 그림 / 반응 비교
+
+캡처 메뉴 또는 **Ctrl+Alt+F**에서 논문용 렌더링, 원자 대응과 활성 부위 표시, spin density cube, RC/TS/PC 정렬, 공통 배율 PNG 일괄 저장을 사용합니다. `.ycfigure` 세션 복원, Wiberg 변화 비교, MO cube 공간 겹침 기반 추적, 수치가 연결된 메커니즘 영상도 제공합니다. [사용법과 수학적 기준](docs/publication-workflow.md).
+
 ## 연구 프로젝트 라이브러리 / Reaction Pathway
 
 상단 도구 모음의 **프로젝트** 아이콘(단축키 **Ctrl+Shift+P**)에서 연구 프로젝트를 등록하고 Gaussian 출력 파일을 반응 단계별로 정리할 수 있습니다. 시작할 때 자동으로 열리지 않습니다. Reactant/TS/Intermediate/Product의 순서를 조절하고, 기준점과 전자 에너지 또는 Gibbs 에너지를 선택해 상대 에너지 프로파일과 SI용 CSV를 생성합니다. 프로젝트는 별도의 `.ycproject` 파일에 저장됩니다. [사용 안내](docs/PROJECT_LIBRARY.md).
