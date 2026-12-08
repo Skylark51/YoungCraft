@@ -20,7 +20,10 @@ void SmokeTest::multiCaptureWorkflow() {
     }
     axis->setCurrentIndex(0);camera.rotation={};view->setCameraState(camera);view->rotateBy({20,10});
     const auto free=view->cameraState().rotation;QVERIFY(qAbs(free.x())>.001f && qAbs(free.y())>.001f);QVERIFY(qAbs(free.length()-1)<.0001f);
-    view->panBy({7,9});QVERIFY((dialog->m_views[1]->cameraState().centerOffset-view->cameraState().centerOffset).length()<1e-5f);
+    view->panBy({7,9});
+    // Different molecular centers require different offsets to share one world-space target.
+    QVERIFY((dialog->m_views[1]->m_target-view->m_target).length()<1e-5f);
+    QVERIFY((dialog->m_views[1]->cameraState().centerOffset-view->cameraState().centerOffset).length()>.01f);
     QWheelEvent wheel(QPointF(20,20),view->mapToGlobal(QPoint(20,20)),{},{0,120},Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
     const auto oldScale=view->cameraState().orthoScale;QApplication::sendEvent(view,&wheel);QVERIFY(view->cameraState().orthoScale!=oldScale);
     QCOMPARE(dialog->m_views[1]->cameraState().orthoScale,view->cameraState().orthoScale);
@@ -34,9 +37,13 @@ void SmokeTest::multiCaptureWorkflow() {
     dialog->m_list->item(1)->setCheckState(Qt::Unchecked);view->rotateBy({10,0});QCOMPARE(dialog->m_views[1]->cameraState().rotation,rotated.rotation);
     QCOMPARE(dialog->renderPanels().size(),1);
     dialog->exportPanels(false);QCOMPARE(QApplication::clipboard()->mimeData()->html().count("<img "),1);
-    QTemporaryDir saved;QVERIFY(saved.isValid());dialog->exportPanels(true,saved.path());
-    const auto folders=QDir(saved.path()).entryList({"Youngcraft-Multi-*"},QDir::Dirs|QDir::NoDotAndDotDot);QCOMPARE(folders.size(),1);
-    QCOMPARE(QDir(saved.path()+"/"+folders.first()).entryList({"*.png"},QDir::Files).size(),1);
+    const QDir saved(QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(".."));
+    const QString picture=saved.filePath("multi-capture.png");QVERIFY(!QFileInfo::exists(picture));
+    const auto cleanup=qScopeGuard([&]{QFile::remove(picture);});
+    const auto directories=saved.entryList(QDir::Dirs|QDir::NoDotAndDotDot);
+    dialog->m_list->item(0)->setText("multi-capture");dialog->exportPanels(true,saved.path());
+    QVERIFY(QFileInfo::exists(picture));QCOMPARE(QImage(picture),dialog->renderPanels().first());
+    QCOMPARE(saved.entryList(QDir::Dirs|QDir::NoDotAndDotDot),directories);
     second.closeDocument(0);QCOMPARE(dialog->renderPanels().size(),1);
     dialog->findChild<QPushButton *>("CaptureResetView")->click();QCOMPARE(view->cameraState().rotation,dialog->m_sources[0].camera.rotation);
     dialog->m_list->item(0)->setCheckState(Qt::Unchecked);QVERIFY(dialog->renderPanels().isEmpty());
