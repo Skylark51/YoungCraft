@@ -86,10 +86,11 @@ QVector<double> PlotWidget::axisTicks(bool xAxis) const {
     const double custom = xAxis ? m_options.xIncrement : m_options.yIncrement;
     double step = custom > 0 ? custom : (m_options.customIncrement ? m_options.increment : niceStep((hi - lo) / (count - 1)));
     if (!std::isfinite(step) || step <= 0) step = niceStep((hi - lo) / (count - 1));
-    if ((hi-lo)/step > 199) step *= std::ceil((hi-lo)/step/199);
+    const bool explicitStep = custom > 0 || (m_options.customIncrement && m_options.increment > 0);
+    if (!explicitStep && (hi-lo)/step > 199) step *= std::ceil((hi-lo)/step/199);
     const double start = std::ceil(lo / step - 1e-10) * step;
     QVector<double> values;
-    for (int i = 0; i < 200; ++i) {
+    for (int i = 0; i < (explicitStep ? maximumAxisTicks : 200); ++i) {
         const double v = start + i * step;
         if (!std::isfinite(v) || v > hi + step * 1e-9) break;
         if (v >= lo - step * 1e-9) values.push_back(std::abs(v) < step * 1e-9 ? 0.0 : v);

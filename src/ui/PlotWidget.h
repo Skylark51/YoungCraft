@@ -13,6 +13,7 @@ namespace youngcraft {
 class PlotWidget final : public QWidget {
     Q_OBJECT
 public:
+    static constexpr int maximumAxisTicks = 10000;
     struct MechanismStage {
         QString text;
         double start = 0, end = 1;
