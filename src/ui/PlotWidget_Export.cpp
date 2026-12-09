@@ -1,4 +1,5 @@
 #include "ui/PlotWidget.h"
+#include "export/ImageExporter.h"
 
 #include <QApplication>
 #include <QBuffer>
@@ -128,10 +129,9 @@ bool PlotWidget::copyPublication(const ExportOptions &options) {
     QByteArray png;
     QBuffer buffer(&png);
     if (!buffer.open(QIODevice::WriteOnly) || !result.save(&buffer, "PNG")) return false;
-    auto *mime = new QMimeData;
-    mime->setImageData(result);
-    mime->setData(QStringLiteral("image/png"), png);
-    QApplication::clipboard()->setMimeData(mime);
+    // Use the Office-compatible PNG-only Windows clipboard path. Offering a
+    // bitmap lets PowerPoint discard alpha and render transparent pixels black.
+    ImageExporter::copyToClipboard(result);
     return true;
 }
 
