@@ -9,6 +9,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QDoubleValidator>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -23,12 +24,32 @@
 #include <QPushButton>
 #include <QSaveFile>
 #include <QScopedValueRollback>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <cmath>
 #include <algorithm>
 
 namespace youngcraft {
 namespace {
+// Keep small absorption scales editable without padding every wavelength with
+// twelve zeroes. Scientific notation also round-trips through the editor.
+class AxisValueSpinBox final : public QDoubleSpinBox {
+public:
+    AxisValueSpinBox() { setDecimals(12); }
+protected:
+    QString textFromValue(double value) const override { return locale().toString(value, 'g', 15); }
+    double valueFromText(const QString &text) const override {
+        return !specialValueText().isEmpty() && text == specialValueText() ? minimum() : locale().toDouble(text);
+    }
+    QValidator::State validate(QString &text, int &position) const override {
+        if (!specialValueText().isEmpty() && text == specialValueText()) return QValidator::Acceptable;
+        QDoubleValidator validator(minimum(), maximum(), decimals());
+        validator.setLocale(locale());
+        validator.setNotation(QDoubleValidator::ScientificNotation);
+        return validator.validate(text, position);
+    }
+};
+
 bool validExport(const PlotWidget::ExportOptions &o) {
     return std::isfinite(o.widthMm) && std::isfinite(o.heightMm)
         && o.widthMm >= 60 && o.widthMm <= 180 && o.heightMm >= 45 && o.heightMm <= 220
@@ -215,8 +236,8 @@ void PlotWidget::showAxisSettings() {
         auto *form=new QFormLayout(&dialog);
         auto *xTitle=new QLineEdit(m_options.xTitle), *yTitle=new QLineEdit(m_options.yTitle);
         auto input=[](double value, double minimum, double maximum) {
-            auto *box=new QDoubleSpinBox;
-            box->setDecimals(6); box->setRange(minimum,maximum); box->setValue(value);
+            auto *box=new AxisValueSpinBox;
+            box->setRange(minimum,maximum); box->setValue(value);
             box->setMaximumWidth(240);
             return box;
         };
@@ -232,6 +253,7 @@ void PlotWidget::showAxisSettings() {
         auto *points=new QCheckBox; points->setChecked(m_options.showPoints);
         auto *annotation=new QCheckBox; annotation->setChecked(m_options.showTsAnnotation);
         auto *automatic=new QCheckBox(QStringLiteral("데이터에 맞춰 자동 범위")); automatic->setChecked(!m_manualRange.has_value());automatic->setObjectName("PlotAutoRange");
+        automatic->setToolTip(QStringLiteral("최솟값이나 최댓값을 직접 입력하면 수동 범위로 전환합니다."));
         form->addRow(QStringLiteral("X축 제목"),xTitle); form->addRow(QStringLiteral("Y축 제목"),yTitle);
         form->addRow(automatic);
         form->addRow(QStringLiteral("X 최솟값"),xmin); form->addRow(QStringLiteral("X 최댓값"),xmax);
@@ -244,16 +266,37 @@ void PlotWidget::showAxisSettings() {
         axisWidth->setObjectName("PlotAxisWidth");curveWidth->setObjectName("PlotCurveWidth");axisSize->setObjectName("PlotAxisFontSize");
         form->addRow(QStringLiteral("축 선 두께"),axisWidth);form->addRow(QStringLiteral("곡선 두께"),curveWidth);
         form->addRow(m_options.tickFontFollowsAxis ? QStringLiteral("축 제목·눈금 크기 (pt)") : QStringLiteral("축 제목 크기 (pt)"),axisSize);
+        auto *rangeError=new QLabel;
+        rangeError->setObjectName(QStringLiteral("PlotRangeError"));rangeError->setWordWrap(true);
+        form->addRow(rangeError);
         auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
         buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("적용"));
         buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("취소"));
         form->addRow(buttons);
         auto validate=[&] {
-            for (auto *box:{xmin,xmax,ymin,ymax}) box->setEnabled(!automatic->isChecked());
-            buttons->button(QDialogButtonBox::Ok)->setEnabled(automatic->isChecked() || (xmin->value()<xmax->value() && ymin->value()<ymax->value()));
+            const auto a=automatic->isChecked() ? autoRange() : AxisRange{xmin->value(),xmax->value(),ymin->value(),ymax->value()};
+            const double xspan=a.xMax-a.xMin, yspan=a.yMax-a.yMin;
+            QString error;
+            if (!std::isfinite(xspan) || !std::isfinite(yspan) || xspan<=0 || yspan<=0)
+                error=QStringLiteral("각 축의 최댓값을 최솟값보다 크게 입력하세요.");
+            else if ((xstep->value()>0 && xspan/xstep->value()>=maximumAxisTicks)
+                || (ystep->value()>0 && yspan/ystep->value()>=maximumAxisTicks))
+                error=QStringLiteral("축당 눈금은 최대 %1개입니다. 범위를 줄이거나 눈금 간격을 늘려 주세요.").arg(maximumAxisTicks);
+            rangeError->setText(error);rangeError->setVisible(!error.isEmpty());
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(error.isEmpty());
         };
-        for (auto *box:{xmin,xmax,ymin,ymax}) connect(box,&QDoubleSpinBox::valueChanged,&dialog,validate);
-        connect(automatic,&QCheckBox::toggled,&dialog,validate);
+        for (auto *box:{xmin,xmax,ymin,ymax}) connect(box,&QDoubleSpinBox::valueChanged,&dialog,[&] {
+            automatic->setChecked(false);validate();
+        });
+        for (auto *box:{xstep,ystep}) connect(box,&QDoubleSpinBox::valueChanged,&dialog,validate);
+        connect(automatic,&QCheckBox::toggled,&dialog,[&](bool checked) {
+            if (checked) {
+                const auto a=autoRange();
+                const QSignalBlocker bxmin(xmin),bxmax(xmax),bymin(ymin),bymax(ymax);
+                xmin->setValue(a.xMin);xmax->setValue(a.xMax);ymin->setValue(a.yMin);ymax->setValue(a.yMax);
+            }
+            validate();
+        });
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
         connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         validate();

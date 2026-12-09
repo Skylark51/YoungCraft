@@ -116,6 +116,7 @@ static QToolButton *toolButtonForAction(QWidget *parent, QAction *action) {
 class SmokeTest final : public QObject {
     Q_OBJECT
 private slots:
+    void tddftAxisEditing();
     void publicationFigureWorkflow();
     void publicationBatchExportKeepsScale();
     void publicationOrbitalAndBondWorkflow();
@@ -1207,6 +1208,65 @@ void SmokeTest::outputSourceNavigationAndSearch(){
     const auto path=qEnvironmentVariable("YOUNGCRAFT_REVIEW_DIR");if(!path.isEmpty()){QDir().mkpath(path);QVERIFY(window.grab().save(path+"/output-source.png"));}
     window.newDrawingDocument(loaded.parseResult.data.molecule);QTRY_VERIFY(source->toPlainText().isEmpty());
     window.m_documentTabs->setCurrentIndex(0);QTRY_VERIFY_WITH_TIMEOUT(source->toPlainText().contains("Excited State"),10000);
+}
+
+void SmokeTest::tddftAxisEditing() {
+    MainWindow window;
+    auto loaded=FileDispatcher::load("tests/data/butadiene-td-summary.out",{});
+    QVERIFY(loaded.parseResult.success);
+    window.onFileLoaded(loaded);
+    auto *plot=window.m_tddftWorkspacePlot;QVERIFY(plot);
+    auto *settings=window.findChild<QPushButton*>("TddftAxisSettings");QVERIFY(settings);
+    QTimer::singleShot(0,[&] {
+        auto *dialog=plot->findChild<QDialog*>("PlotAxisSettings");QVERIFY(dialog);
+        const auto close=qScopeGuard([&]{if(dialog->isVisible())dialog->reject();});
+        auto *automatic=dialog->findChild<QCheckBox*>("PlotAutoRange");QVERIFY(automatic);
+        auto *xmin=dialog->findChild<QDoubleSpinBox*>("PlotXMin");QVERIFY(xmin);
+        auto *xmax=dialog->findChild<QDoubleSpinBox*>("PlotXMax");QVERIFY(xmax);
+        auto *ymin=dialog->findChild<QDoubleSpinBox*>("PlotYMin");QVERIFY(ymin);
+        auto *ymax=dialog->findChild<QDoubleSpinBox*>("PlotYMax");QVERIFY(ymax);
+        auto *xstep=dialog->findChild<QDoubleSpinBox*>("PlotXStep");QVERIFY(xstep);
+        auto *ystep=dialog->findChild<QDoubleSpinBox*>("PlotYStep");QVERIFY(ystep);
+        QVERIFY(automatic->isChecked());QVERIFY(xmin->isEnabled());QVERIFY(xmax->isEnabled());
+        xmin->setValue(200);QVERIFY(!automatic->isChecked());
+        automatic->setChecked(true);QCOMPARE(xmin->value(),plot->autoRange().xMin);QVERIFY(xmin->isEnabled());
+        xmin->selectAll();QTest::keyClicks(xmin,"200");xmin->interpretText();
+        QVERIFY(!automatic->isChecked());xmax->setValue(450);
+        ymin->setValue(-.00000002);ymax->setValue(.00000004);
+        xstep->setValue(1);ystep->selectAll();QTest::keyClicks(ystep,"1e-8");ystep->interpretText();
+        QCOMPARE(ystep->value(),.00000001);
+        auto *buttons=dialog->findChild<QDialogButtonBox*>();QVERIFY(buttons);
+        QVERIFY(buttons->button(QDialogButtonBox::Ok)->isEnabled());
+        buttons->button(QDialogButtonBox::Ok)->click();
+    });
+    settings->click();
+    QCOMPARE(plot->axisRange().xMin,200.0);QCOMPARE(plot->axisRange().xMax,450.0);
+    QCOMPARE(plot->axisRange().yMin,-.00000002);QCOMPARE(plot->axisRange().yMax,.00000004);
+    const auto ticks=plot->axisTicks(true);QCOMPARE(ticks.size(),251);
+    QCOMPARE(ticks.first(),200.0);QCOMPARE(ticks.last(),450.0);
+    for(int i=1;i<ticks.size();++i)QCOMPARE(ticks[i]-ticks[i-1],1.0);
+    QCOMPARE(plot->axisTicks(false).size(),7);
+    auto *width=window.m_analysis->findChild<QDoubleSpinBox*>("TddftBroadeningWidth");QVERIFY(width);
+    width->setValue(22);
+    QCOMPARE(plot->axisRange().xMax,450.0);QCOMPARE(plot->styleOptions().xIncrement,1.0);
+    plot->resize(1000,600);QCOMPARE(plot->axisTicks(true),ticks);
+    PlotWidget::ExportOptions options;options.dpi=72;
+    QVERIFY(!plot->publicationImage(options).isNull());QCOMPARE(plot->axisTicks(true),ticks);
+    QTimer::singleShot(0,[&] {
+        auto *dialog=plot->findChild<QDialog*>("PlotAxisSettings");QVERIFY(dialog);
+        const auto close=qScopeGuard([&]{if(dialog->isVisible())dialog->reject();});
+        auto *buttons=dialog->findChild<QDialogButtonBox*>();QVERIFY(buttons);
+        auto *step=dialog->findChild<QDoubleSpinBox*>("PlotXStep");QVERIFY(step);
+        step->setValue(.00001);QVERIFY(!buttons->button(QDialogButtonBox::Ok)->isEnabled());
+        auto *error=dialog->findChild<QLabel*>("PlotRangeError");QVERIFY(error);QVERIFY(!error->text().isEmpty());
+        step->setValue(1);QVERIFY(buttons->button(QDialogButtonBox::Ok)->isEnabled());
+        dialog->findChild<QDoubleSpinBox*>("PlotXMax")->setValue(100);
+        QVERIFY(!buttons->button(QDialogButtonBox::Ok)->isEnabled());
+        dialog->reject();
+    });
+    settings->click();QCOMPARE(plot->axisRange().xMax,450.0);
+    window.findChild<QPushButton*>("TddftAutoRange")->click();
+    QVERIFY(plot->axisRange().xMax!=450.0);QCOMPARE(plot->styleOptions().xIncrement,1.0);
 }
 
 void SmokeTest::tddftPublicationSpectrum() {
