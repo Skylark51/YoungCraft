@@ -1306,12 +1306,16 @@ void SmokeTest::tddftPublicationSpectrum() {
     auto *shape=window.m_analysis->findChild<QComboBox *>("TddftBroadeningShape");QVERIFY(shape);
     shape->setCurrentIndex(2);QVERIFY(plot->series().isEmpty());QCOMPARE(plot->axisRange().yMin,0.0);
     shape->setCurrentIndex(0);
-    QTemporaryDir directory;QVERIFY(directory.isValid());
+    const QDir directory(QDir::currentPath());
+    const auto pdfPath=directory.filePath("tddft-publication-test.pdf");
+    const auto pngPath=directory.filePath("tddft-publication-test.png");
+    QVERIFY(!QFile::exists(pdfPath));QVERIFY(!QFile::exists(pngPath));
+    const auto cleanup=qScopeGuard([&]{QFile::remove(pdfPath);QFile::remove(pngPath);});
     PlotWidget::ExportOptions options;
     const auto image=plot->publicationImage(options);QVERIFY(!image.isNull());
     QCOMPARE(image.width(),qRound(options.widthMm/25.4*600));QCOMPARE(image.pixelColor(0,0).alpha(),0);
-    QString error;QVERIFY2(plot->savePublication(directory.filePath("spectrum.pdf"),options,&error),qPrintable(error));
-    QFile pdf(directory.filePath("spectrum.pdf"));QVERIFY(pdf.open(QIODevice::ReadOnly));QVERIFY(pdf.read(5)=="%PDF-");
+    QString error;QVERIFY2(plot->savePublication(pdfPath,options,&error),qPrintable(error));
+    QFile pdf(pdfPath);QVERIFY(pdf.open(QIODevice::ReadOnly));QVERIFY(pdf.read(5)=="%PDF-");pdf.close();
     auto *clipboard=QApplication::clipboard();
     auto *previous=new QMimeData;
     if(const auto *mime=clipboard->mimeData())for(const auto &format:mime->formats())previous->setData(format,mime->data(format));
@@ -1320,14 +1324,20 @@ void SmokeTest::tddftPublicationSpectrum() {
     QVERIFY(!copy->icon().isNull());
     QVERIFY((copy->text()+copy->accessibleName()+copy->toolTip()).contains(QStringLiteral("복사")));
     QVERIFY(copy->isVisible());copy->click();
-    const auto copied=clipboard->image();QCOMPARE(copied.size(),image.size());
-    QCOMPARE(copied.pixelColor(0,0).alpha(),0);
     QVERIFY(clipboard->mimeData()->hasFormat("image/png"));
     const auto png=QImage::fromData(clipboard->mimeData()->data("image/png"),"PNG");
-    QCOMPARE(png.size(),copied.size());QCOMPARE(png.pixelColor(0,0).alpha(),0);
+    QCOMPARE(png.size(),image.size());QCOMPARE(png.pixelColor(0,0).alpha(),0);
+    QCOMPARE(png.dotsPerMeterX(),image.dotsPerMeterX());
+#ifdef Q_OS_WIN
+    const auto windowsPng=QStringLiteral("application/x-qt-windows-mime;value=\"PNG\"");
+    QCOMPARE(clipboard->mimeData()->data(windowsPng),clipboard->mimeData()->data("image/png"));
+    QVERIFY(!clipboard->mimeData()->hasFormat("application/x-qt-image"));
+#else
+    QCOMPARE(clipboard->image().size(),image.size());
+#endif
     QVERIFY(window.statusBar()->currentMessage().contains("600 dpi"));
-    QVERIFY2(plot->savePublication(directory.filePath("spectrum.png"),options,&error),qPrintable(error));
-    QCOMPARE(QImage(directory.filePath("spectrum.png")).size(),image.size());
+    QVERIFY2(plot->savePublication(pngPath,options,&error),qPrintable(error));
+    QCOMPARE(QImage(pngPath).size(),image.size());
     QTimer::singleShot(0,[&]{
         auto *dialog=window.findChild<QDialog*>("PublicationExportDialog");QVERIFY(dialog);
         auto *transparent=dialog->findChild<QCheckBox*>();QVERIFY(transparent);QVERIFY(transparent->isChecked());
