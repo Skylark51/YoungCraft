@@ -691,22 +691,67 @@ void MainWindow::createToolBar() {
 
     auto *displayPage = m_structureTabs->widget(0);
     auto *displayLayout = static_cast<QVBoxLayout *>(displayPage->layout());
-    auto *displayTools = new SidebarFlowLayout;
-    displayTools->setObjectName("StructureDisplayFlow");
-    displayTools->setSpacing(4);
-    displayLayout->addLayout(displayTools);
-    displayLayout->addStretch();
-    const auto addDisplayButton = [&](QAction *action, int iconId) {
-        action->setProperty("toolbarIconId", iconId);
-        displayTools->addWidget(addButton(action, displayPage));
+    auto *displayScroll = new QScrollArea(displayPage);
+    displayScroll->setObjectName("StructureDisplayScroll");
+    displayScroll->setWidgetResizable(true);
+    displayScroll->setFrameShape(QFrame::NoFrame);
+    displayScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *displayContent = new QWidget;
+    displayContent->setObjectName("StructureDisplayContent");
+    auto *displaySections = new QVBoxLayout(displayContent);
+    displaySections->setContentsMargins(0, 4, 0, 8);
+    displaySections->setSpacing(16);
+    displayScroll->setWidget(displayContent);
+    displayLayout->addWidget(displayScroll);
+    const auto addSection = [](QVBoxLayout *layout, const QString &title, const char *name) {
+        auto *section = new QWidget;
+        section->setObjectName("StructureToolSection");
+        auto *rows = new QVBoxLayout(section);
+        rows->setContentsMargins(0, 0, 0, 0);
+        rows->setSpacing(6);
+        auto *heading = new QLabel(title, section);
+        heading->setProperty("structureSectionTitle", true);
+        rows->addWidget(heading);
+        auto *tools = new SidebarFlowLayout;
+        tools->setObjectName(QString::fromLatin1(name));
+        tools->setSpacing(6);
+        rows->addLayout(tools);
+        layout->addWidget(section);
+        return tools;
     };
-    addDisplayButton(findChild<QAction *>("BestStructureView"), 31);
-    addDisplayButton(findChild<QAction *>("CenterStructureView"), 8);
-    addDisplayButton(findChild<QAction *>("HideCarbonHydrogens"), 6);
-    addDisplayButton(findChild<QAction *>("RestoreCarbonHydrogens"), 7);
-    addDisplayButton(m_atomLabelsMenu->menuAction(), 20);
-    addDisplayButton(m_atomFocusMenu->menuAction(), 17);
-    addDisplayButton(m_syncViewsAction, 10);
+    const auto structureButton = [addButton](QAction *action, QWidget *parent, const QString &label) {
+        auto *button = addButton(action, parent);
+        button->setProperty("sidebarButton", false);
+        button->setProperty("structureTool", true);
+        button->setObjectName(QStringLiteral("StructureTool_%1").arg(action->objectName()));
+        button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        button->setIconSize(QSize(26, 26));
+        button->setFixedSize(76, 62);
+        auto font = button->font();
+        font.setPixelSize(11);
+        button->setFont(font);
+        button->setText(label);
+        button->setAccessibleName(sidebarButtonLabel(action->text()));
+        button->setToolTip(action->toolTip().isEmpty() ? action->text() : action->toolTip());
+        // Shared actions keep their menu labels; only this presentation is shortened.
+        connect(action, &QAction::changed, button, [button, label] { button->setText(label); });
+        return button;
+    };
+    auto *viewTools = addSection(displaySections, QStringLiteral("화면 정렬"), "StructureDisplayFlow");
+    auto *atomTools = addSection(displaySections, QStringLiteral("원자 표시"), "StructureAtomFlow");
+    auto *syncTools = addSection(displaySections, QStringLiteral("여러 뷰"), "StructureSyncFlow");
+    displaySections->addStretch();
+    const auto addDisplayButton = [&](SidebarFlowLayout *tools, QAction *action, int iconId, const QString &label) {
+        action->setProperty("toolbarIconId", iconId);
+        tools->addWidget(structureButton(action, displayContent, label));
+    };
+    addDisplayButton(viewTools, findChild<QAction *>("BestStructureView"), 31, QStringLiteral("자동 맞춤"));
+    addDisplayButton(viewTools, findChild<QAction *>("CenterStructureView"), 8, QStringLiteral("중앙 정렬"));
+    addDisplayButton(atomTools, findChild<QAction *>("HideCarbonHydrogens"), 6, QStringLiteral("C–H 숨김"));
+    addDisplayButton(atomTools, findChild<QAction *>("RestoreCarbonHydrogens"), 7, QStringLiteral("C–H 복원"));
+    addDisplayButton(atomTools, m_atomLabelsMenu->menuAction(), 20, QStringLiteral("원자 라벨"));
+    addDisplayButton(atomTools, m_atomFocusMenu->menuAction(), 17, QStringLiteral("원자 강조"));
+    addDisplayButton(syncTools, m_syncViewsAction, 10, QStringLiteral("뷰 동기화"));
 
     if(auto *ligands=m_drawBar->findChild<QPushButton *>("LabLigandsButton"))
         ligands->setIcon(uiIcon(UiIcon::Library, ligands));
@@ -722,11 +767,17 @@ void MainWindow::createToolBar() {
     auto *editLayout = static_cast<QVBoxLayout *>(editPage->layout());
     auto *editButtons = new SidebarFlowLayout;
     editButtons->setObjectName("StructureEditFlow");
-    editButtons->setSpacing(4);
+    editButtons->setSpacing(6);
     editLayout->insertLayout(0, editButtons);
     const auto addEditButton = [&](QAction *action, int iconId) {
         action->setProperty("toolbarIconId", iconId);
-        editButtons->addWidget(addButton(action, editPage));
+        const auto name = action->objectName();
+        const auto label = name == "DrawCurrentStructure" ? QStringLiteral("구조 편집")
+            : name == "GeometryDragTool0" ? QStringLiteral("원자 이동")
+            : name == "FreezeOptimizationCore" ? QStringLiteral("구조 고정")
+            : action->menu() == m_viewportEditMenu ? QStringLiteral("정밀 편집")
+            : QStringLiteral("fragment");
+        editButtons->addWidget(structureButton(action, editPage, label));
     };
     auto *draw = new QAction(QStringLiteral("현재 구조 편집"), editPage);
     draw->setObjectName(QStringLiteral("DrawCurrentStructure"));
@@ -927,7 +978,7 @@ void MainWindow::createToolBar() {
             "QMainWindow::separator { background:%6; width:4px; height:4px; }"
             "QMainWindow::separator:hover { background:%3; }"
             "QDockWidget QStackedWidget,QDockWidget QScrollArea,QDockWidget QTabWidget::pane { background:%1; border:0; }"
-            "QWidget#StructureToolsContainer,QWidget#StructureDisplayPage,QWidget#StructureEditPage,QDockWidget QScrollArea > QWidget { background:%1; }"
+            "QWidget#StructureToolsContainer,QWidget#StructureDisplayPage,QWidget#StructureDisplayContent,QWidget#StructureToolSection,QWidget#StructureEditPage,QDockWidget QScrollArea > QWidget { background:%1; }"
             "QDockWidget QAbstractItemView { border:1px solid %6; border-radius:4px; }"
             "QHeaderView::section { background:%7; color:%2; border:0; padding:4px; }"
             "QToolButton,QPushButton,QComboBox { padding:5px; border:1px solid %6; border-radius:6px; background:%4; color:%2; }"
@@ -939,6 +990,13 @@ void MainWindow::createToolBar() {
             "QToolButton:checked,QPushButton:checked { border-color:%3; }"
             "QToolButton[sidebarButton=true]::menu-indicator { image:none; width:0; }"
             "QToolButton[sidebarButton=true]:focus,QPushButton[sidebarButton=true]:focus { border:1px solid %3; }"
+            "QToolButton[structureTool=true] { padding:3px 0; border:1px solid transparent; border-radius:8px; background:transparent; color:%2; }"
+            "QToolButton[structureTool=true]:hover { background:%7; border-color:%6; }"
+            "QToolButton[structureTool=true]:checked,QToolButton[structureTool=true]:checked:hover { background:%3; color:%5; border-color:%3; }"
+            "QToolButton[structureTool=true]:disabled { background:transparent; color:#87929c; border-color:transparent; }"
+            "QToolButton[structureTool=true]:focus { border-color:%3; }"
+            "QToolButton[structureTool=true]::menu-indicator { subcontrol-position:top right; top:6px; right:6px; width:7px; height:7px; }"
+            "QLabel[structureSectionTitle=true] { font-size:11px; font-weight:600; color:%2; padding:0 2px; }"
             "QToolBar#MainToolBar { border:0; border-bottom:1px solid %6; spacing:0; padding:3px 8px; }"
             "QToolBar#MainToolBar::separator { background:%6; width:1px; margin:10px 7px; }"
             "QToolBar#MainToolBar QToolButton[workflowTool=true] { padding:0; border:1px solid transparent; border-radius:8px; background:transparent; color:%2; }"
