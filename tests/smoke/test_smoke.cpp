@@ -2336,6 +2336,8 @@ void SmokeTest::rectangularViewportPickingAndCapture(){
 }
 
 void SmokeTest::leftSidebarNavigationAccess() {
+    if (QGuiApplication::platformName() == "offscreen")
+        QSKIP("Requires native fonts, dock rendering and keyboard shortcuts");
     MainWindow window; window.resize(1200, 800); window.show();
     window.openFile(QFINDTESTDATA("tests/data/mvp.out"));
     QTRY_VERIFY_WITH_TIMEOUT(!window.m_data.molecule.isEmpty(), 10000);
