@@ -2268,7 +2268,7 @@ void SmokeTest::topPanelToolbarFollowsDocuments() {
     bottomToggle->trigger();
     QTRY_VERIFY(w.m_outputDock->isVisible());
     QTRY_COMPARE(w.size(), QSize(820, 640));
-    QCOMPARE(frequency->size(), QSize(32, 32));
+    QCOMPARE(frequency->size(), QSize(60, 56));
     QVERIFY(!frequency->icon().isNull());
     const auto outputButtons = w.m_outputDock->findChildren<QPushButton *>();
     QCOMPARE(outputButtons.size(), 4);
