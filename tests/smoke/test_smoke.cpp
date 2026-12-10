@@ -4638,16 +4638,35 @@ void SmokeTest::sidebarIconFlowLayout(){
     const QString capture=qEnvironmentVariable("YOUNGCRAFT_FLOW_REVIEW");if(!capture.isEmpty())QDir().mkpath(capture);
     for(int width:{188,208,360,188}){
         window.resizeDocks({window.m_structureDock},{width},Qt::Horizontal);QTest::qWait(60);
-        auto *displayFlow=window.findChild<QLayout*>("StructureDisplayFlow");QVERIFY(displayFlow);QCOMPARE(displayFlow->count(),7);
+        auto *displayFlow=window.findChild<QLayout*>("StructureDisplayFlow");QVERIFY(displayFlow);QCOMPARE(displayFlow->count(),2);
+        auto *atomFlow=window.findChild<QLayout*>("StructureAtomFlow");QVERIFY(atomFlow);QCOMPARE(atomFlow->count(),4);
+        auto *syncFlow=window.findChild<QLayout*>("StructureSyncFlow");QVERIFY(syncFlow);QCOMPARE(syncFlow->count(),1);
         const auto checkFlow=[&](QLayout *layout){
-            int position=0;const int columns=qMax(1,(layout->geometry().width()+4)/36);
+            const bool labeled=layout->objectName().startsWith("Structure");
+            const QSize size=labeled?QSize(76,62):layout->itemAt(0)->widget()->size();
+            const int gap=layout->spacing(),step=size.width()+gap;
+            int position=0;const int columns=qMax(1,(layout->geometry().width()+gap)/step);
             const auto origin=layout->geometry().topLeft();
             for(int i=0;i<layout->count();++i){auto *item=layout->itemAt(i);if(item->isEmpty())continue;
-                QCOMPARE(item->geometry().topLeft(),origin+QPoint((position%columns)*36,(position/columns)*36));
-                QCOMPARE(item->geometry().size(),QSize(32,32));++position;
+                QCOMPARE(item->geometry().topLeft(),origin+QPoint((position%columns)*step,(position/columns)*(size.height()+gap)));
+                QCOMPARE(item->geometry().size(),size);
+                if(labeled){
+                    auto *button=qobject_cast<QToolButton*>(item->widget());QVERIFY(button);
+                    QCOMPARE(button->toolButtonStyle(),Qt::ToolButtonTextUnderIcon);
+                    QCOMPARE(button->iconSize(),QSize(26,26));
+                    QVERIFY(!button->text().isEmpty());QVERIFY(!button->accessibleName().isEmpty());
+                    QVERIFY(button->fontMetrics().horizontalAdvance(button->text())<=button->width()-8);
+                    QVERIFY(layout->parentWidget()->rect().contains(button->geometry()));
+                    const auto label=button->text();
+                    button->defaultAction()->setEnabled(!button->isEnabled());
+                    QCOMPARE(button->text(),label);
+                    button->defaultAction()->setEnabled(!button->isEnabled());
+                    if(button->defaultAction()->menu())QCOMPARE(button->popupMode(),QToolButton::InstantPopup);
+                }
+                ++position;
             }
         };
-        checkFlow(displayFlow);
+        checkFlow(displayFlow);checkFlow(atomFlow);checkFlow(syncFlow);
         auto *first=displayFlow->itemAt(0)->widget();auto *tabs=window.m_structureTabs->tabBar();
         QCOMPARE(first->mapTo(window.m_structureDock,QPoint()).x(),tabs->mapTo(window.m_structureDock,tabs->tabRect(0).topLeft()).x());
         auto *centered=dynamic_cast<CenteredIconTabBar*>(tabs);
