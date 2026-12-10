@@ -172,6 +172,7 @@ private slots:
     void measurementBarPatternContinuity();
     void sidebarPatternContinuity();
     void sidebarIconFlowLayout();
+    void leftSidebarNavigationAccess();
     void frequencyPagingAndDetails();
     void saveChoicesAndFormats();
     void dialogThemeSynchronization();
@@ -2267,7 +2268,7 @@ void SmokeTest::topPanelToolbarFollowsDocuments() {
     bottomToggle->trigger();
     QTRY_VERIFY(w.m_outputDock->isVisible());
     QTRY_COMPARE(w.size(), QSize(820, 640));
-    QCOMPARE(frequency->size(), QSize(32, 32));
+    QCOMPARE(frequency->size(), QSize(60, 56));
     QVERIFY(!frequency->icon().isNull());
     const auto outputButtons = w.m_outputDock->findChildren<QPushButton *>();
     QCOMPARE(outputButtons.size(), 4);
@@ -2332,6 +2333,71 @@ void SmokeTest::rectangularViewportPickingAndCapture(){
     window.resize(820,qMin(640,available.height()-64));QTest::qWait(100);
     QCOMPARE(view->geometry(),view->parentWidget()->rect());
     QVERIFY(view->height()>view->width());
+}
+
+void SmokeTest::leftSidebarNavigationAccess() {
+    if (QGuiApplication::platformName() == "offscreen")
+        QSKIP("Requires native fonts, dock rendering and keyboard shortcuts");
+    MainWindow window; window.resize(1200, 800); window.show();
+    window.openFile(QFINDTESTDATA("tests/data/mvp.out"));
+    QTRY_VERIFY_WITH_TIMEOUT(!window.m_data.molecule.isEmpty(), 10000);
+    const QStringList labels = {QStringLiteral("구조"), QStringLiteral("진동"),
+        QStringLiteral("Scan"), QStringLiteral("IRC"), QStringLiteral("TD-DFT"),
+        QStringLiteral("원자 속성"), QStringLiteral("궤도"), QStringLiteral("좌표")};
+    const auto verifyButtons = [&] {
+        const auto buttons = window.m_analysisShortcuts->findChildren<QToolButton *>();
+        for (auto *button : buttons) {
+            QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextUnderIcon);
+            QCOMPARE(button->iconSize(), QSize(26, 26));
+            QCOMPARE(button->size(), QSize(60, 56));
+            QVERIFY(!button->accessibleName().isEmpty());
+            QVERIFY(!button->accessibleDescription().isEmpty());
+            QVERIFY(button->fontMetrics().horizontalAdvance(button->text()) <= button->width() - 8);
+            QCOMPARE(button->focusPolicy(), Qt::StrongFocus);
+            if (!button->isVisible()) continue;
+            QVERIFY(window.m_analysisShortcuts->rect().contains(button->geometry()));
+            for (auto *other : buttons)
+                if (other != button && other->isVisible())
+                    QVERIFY(!button->geometry().intersects(other->geometry()));
+        }
+    };
+    for (int width : {230, 360, 230}) {
+        window.resizeDocks({window.m_explorerDock}, {width}, Qt::Horizontal);
+        QTest::qWait(80);
+        verifyButtons();
+        for (int i : {0, 1, 2, 5, 7}) {
+            auto *button = window.findChild<QToolButton *>(QString("AnalysisShortcut%1").arg(i));
+            QVERIFY(button && button->isVisible());
+            QCOMPARE(button->text(), labels[i]);
+            QTest::mouseClick(button, Qt::LeftButton);
+            QCOMPARE(window.m_analysis->currentTab(), i);
+            QVERIFY(button->isChecked());
+        }
+    }
+    auto *vibration = window.findChild<QToolButton *>("AnalysisShortcut1");
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    vibration->setFocus();
+    QTRY_VERIFY(vibration->hasFocus());
+    QTest::keyClick(vibration, Qt::Key_Space);
+    QTRY_COMPARE(window.m_analysis->currentTab(), 1);
+    auto *coordinates = window.findChild<QToolButton *>("AnalysisShortcut7");
+    coordinates->setFocus();
+    QTest::keyClick(coordinates, Qt::Key_Return);
+    QCOMPARE(window.m_analysis->currentTab(), 7);
+    vibration->click();
+    const auto capture = qEnvironmentVariable("YOUNGCRAFT_LEFT_SIDEBAR_CAPTURE");
+    if (!capture.isEmpty()) QVERIFY(window.grab().save(capture));
+    window.openFile(QFINDTESTDATA("tests/data/butadiene-td-summary.out"));
+    QTRY_VERIFY_WITH_TIMEOUT(!window.m_data.excitedStates.isEmpty(), 10000);
+    QTest::qWait(80);
+    auto *structure = window.findChild<QToolButton *>("AnalysisShortcut0");
+    auto *nto = window.findChild<QToolButton *>("NtoAnalysisShortcut");
+    QVERIFY(structure->isVisible()); QVERIFY(vibration->isHidden());
+    QVERIFY(nto->isVisible()); QCOMPARE(nto->text(), QStringLiteral("NTO"));
+    verifyButtons();
+    QTest::mouseClick(structure, Qt::LeftButton);
+    QCOMPARE(window.m_analysis->currentTab(), 0);
 }
 
 void SmokeTest::scanVisibilityAndFlexibleViewport() {

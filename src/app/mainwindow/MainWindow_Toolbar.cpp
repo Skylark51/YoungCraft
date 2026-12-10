@@ -17,6 +17,7 @@
 #include <QDockWidget>
 #include <QFileInfo>
 #include <QGridLayout>
+#include <QKeyEvent>
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
@@ -38,6 +39,32 @@
 namespace youngcraft {
 namespace {
 using uiPattern::drawMotif;
+
+class AnalysisShortcutButton final : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+protected:
+    bool event(QEvent *event) override {
+        if (event->type() == QEvent::ShortcutOverride) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            if (key->modifiers() == Qt::NoModifier &&
+                (key->key() == Qt::Key_Space || key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)) {
+                event->accept();
+                return true;
+            }
+        }
+        return QToolButton::event(event);
+    }
+    void keyPressEvent(QKeyEvent *event) override {
+        if (event->modifiers() == Qt::NoModifier &&
+            (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+            if (!event->isAutoRepeat()) click();
+            event->accept();
+            return;
+        }
+        QToolButton::keyPressEvent(event);
+    }
+};
 
 class PatternToolBar final : public QToolBar {
 public:
@@ -587,6 +614,22 @@ void MainWindow::createToolBar() {
         if (action->menu()) button->setPopupMode(QToolButton::InstantPopup);
         return button;
     };
+    const auto addAnalysisButton = [](QAction *action, QWidget *parent) {
+        auto *button = new AnalysisShortcutButton(parent);
+        button->setDefaultAction(action);
+        button->setProperty("sidebarButton", true);
+        button->setProperty("analysisNavigation", true);
+        button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        button->setIconSize(QSize(26, 26));
+        button->setFixedSize(60, 56);
+        button->setFocusPolicy(Qt::StrongFocus);
+        auto font = button->font();
+        font.setPixelSize(10);
+        button->setFont(font);
+        button->setAccessibleName(sidebarButtonLabel(action->iconText()));
+        button->setAccessibleDescription(action->toolTip());
+        return button;
+    };
 
     m_analysisMenu = viewMenu->addMenu(QStringLiteral("분석 종류"));
     auto *analysisGroup = new QActionGroup(m_analysisMenu);
@@ -594,9 +637,9 @@ void MainWindow::createToolBar() {
     analysisGrid->setObjectName("AnalysisShortcutFlow");
     analysisGrid->setContentsMargins(0, 0, 0, 0);
     analysisGrid->setSpacing(4);
-    const QStringList labels = {QStringLiteral("구조"), QStringLiteral("Freq"),
+    const QStringList labels = {QStringLiteral("구조"), QStringLiteral("진동"),
         QStringLiteral("Scan"), QStringLiteral("IRC"), QStringLiteral("TD-DFT"),
-        QStringLiteral("원자 속성"), QStringLiteral("Orbitals"), QStringLiteral("XYZ")};
+        QStringLiteral("원자 속성"), QStringLiteral("궤도"), QStringLiteral("좌표")};
     const auto titles = m_analysis->tabTitles();
     for (int i = 0; i < titles.size(); ++i) {
         auto *action = m_analysisMenu->addAction(labels[i], this, [this, i] {
@@ -609,7 +652,7 @@ void MainWindow::createToolBar() {
         action->setProperty("toolbarIconId", 12 + i);
         action->setCheckable(true);
         analysisGroup->addAction(action);
-        auto *button = addButton(action, m_analysisShortcuts);
+        auto *button = addAnalysisButton(action, m_analysisShortcuts);
         button->setObjectName(QStringLiteral("AnalysisShortcut%1").arg(i));
         analysisGrid->addWidget(button);
         if(i==4) {
@@ -617,8 +660,9 @@ void MainWindow::createToolBar() {
                 m_explorerDock->show();m_analysis->showTransitionAnalysis();
             });
             ntoAction->setObjectName(QStringLiteral("NtoAnalysisShortcutAction"));
+            ntoAction->setIconText(QStringLiteral("NTO"));
             ntoAction->setToolTip(QStringLiteral("NTO 분석 · Hole / Particle · 저장 NTO 또는 TD 전이 계수"));
-            auto *ntoButton=addButton(ntoAction,m_analysisShortcuts);
+            auto *ntoButton=addAnalysisButton(ntoAction,m_analysisShortcuts);
             ntoButton->setObjectName(QStringLiteral("NtoAnalysisShortcut"));
             analysisGrid->addWidget(ntoButton);
         }
@@ -1007,6 +1051,10 @@ void MainWindow::createToolBar() {
             "QToolBar#MainToolBar QToolButton[workflowTool=true]::menu-button { width:14px; border:0; border-left:1px solid transparent; border-radius:0; }"
             "QToolBar#MainToolBar QToolButton[workflowTool=true]::menu-button:hover { background:%7; border-left:1px solid %6; }"
             "QToolBar#MainToolBar QToolButton[workflowTool=true]::menu-indicator { image:none; width:0; }"
+            "QToolButton[analysisNavigation=true] { background:transparent; border:1px solid transparent; border-radius:8px; }"
+            "QToolButton[analysisNavigation=true]:hover { background:%7; border-color:transparent; }"
+            "QToolButton[analysisNavigation=true]:checked,QToolButton[analysisNavigation=true]:checked:hover { background:%3; color:%5; border-color:%3; }"
+            "QToolButton[analysisNavigation=true]:focus { border-color:%3; }"
             "QTabWidget::pane { border:1px solid %6; background:%1; }"
             "QTabWidget#DocumentTabs::pane { border:0; }"
             "QTabBar::tab { padding:6px 12px; color:%2; background:%4; border:1px solid %6; }"
