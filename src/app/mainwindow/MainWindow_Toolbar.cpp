@@ -40,6 +40,10 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QFontComboBox>
+#include <QSpinBox>
+#include <QInputDialog>
+#include <QMessageBox>
 
 #include <algorithm>
 #include <cmath>
@@ -1098,14 +1102,21 @@ void MainWindow::createToolBar() {
             "QPushButton:pressed,QToolButton:pressed {background:%4;}"
             "QDialog {background:%5;color:%6;}"
         ).arg(border).arg(2+density).arg(dark ? "#b8b8b8" : "#555555",t.ink,t.paper,text));
-        if (index < 7) for (auto *action : findChildren<QAction *>()) {
+        QString family=QSettings().value("ui/fontFamily",QApplication::font().family()).toString();
+        family.replace("\\","\\\\");family.replace("'","\\'");
+        const int points=qBound(7,QSettings().value("ui/fontSize",QApplication::font().pointSize()).toInt(),20);
+        setStyleSheet(styleSheet()+QStringLiteral(
+            "QAbstractButton,QLabel,QLineEdit,QComboBox,QAbstractSpinBox,QAbstractItemView,QHeaderView,QMenu,QMenuBar,QTabBar,QGroupBox,QStatusBar {font-family:'%1';font-size:%2pt;}"
+        ).arg(family).arg(points));
+        for (auto *action : findChildren<QAction *>()) {
+            if(index>=7&&!action->icon().isNull())continue;
             const auto operation = action->property("operationIcon");
             if (operation.isValid()) {
                 action->setIcon(uiIcon(static_cast<UiIcon>(operation.toInt()), this));
                 continue;
             }
             const auto iconId = action->property("toolbarIconId");
-            if (iconId.isValid()) action->setIcon(actionIcon(iconId.toInt(), QColor(t.ink)));
+            if (iconId.isValid()) action->setIcon(actionIcon(iconId.toInt(), QColor(index>=7 ? "#446781" : t.ink)));
         }
         // Custom split widgets have their own toolbar actions. Keep their overflow
         // and accessibility metadata aligned with the visible default operation.
@@ -1123,6 +1134,12 @@ void MainWindow::createToolBar() {
         for(auto *surface:findChildren<QWidget *>(QStringLiteral("MoleculeViewport")))surface->update();
         QSettings().setValue(QStringLiteral("ui/theme"), index);
         uiPattern::synchronizeDialogs(this);
+        for(auto *button:toolbar->findChildren<QToolButton*>()) {
+            if(!button->property("workflowTool").toBool())continue;
+            button->ensurePolished();const QFontMetrics metrics(button->font());
+            button->setFixedSize(qMax(54,metrics.horizontalAdvance(button->text())+24),qMax(52,metrics.height()+34));
+        }
+        toolbar->setFixedHeight(qMax(60,QFontMetrics(toolbar->font()).height()+46));
     };
     connect(themeGroup, &QActionGroup::triggered, this, [applyTheme](QAction *action) {
         applyTheme(action->data().toInt());
@@ -1155,50 +1172,96 @@ void MainWindow::createToolBar() {
         density->addItems({QStringLiteral("Compact"),QStringLiteral("Normal"),QStringLiteral("Spacious")});
         int savedDensity=qBound(0,QSettings().value("ui/density",1).toInt(),2);
         density->setCurrentIndex(savedDensity);form->addRow(QStringLiteral("화면 밀도"),density);
+        auto *fontFamily=new QFontComboBox(&dialog);fontFamily->setObjectName("ThemeFontFamily");
+        QVariant savedFamily=QSettings().value("ui/fontFamily"),savedSize=QSettings().value("ui/fontSize");
+        fontFamily->setCurrentFont(QFont(savedFamily.isValid()?savedFamily.toString():QApplication::font().family()));
+        form->addRow(QStringLiteral("UI 글꼴"),fontFamily);
+        auto *fontSize=new QSpinBox(&dialog);fontSize->setObjectName("ThemeFontSize");fontSize->setRange(7,20);fontSize->setSuffix(" pt");
+        fontSize->setValue(savedSize.isValid()?savedSize.toInt():QApplication::font().pointSize());form->addRow(QStringLiteral("글꼴 크기"),fontSize);
         auto preview=[=] {
             for(auto *edit:edits)if(!QColor(edit->text()).isValid())return;
             for(int i=0;i<keys.size();++i)QSettings().setValue(QStringLiteral("ui/customTheme/")+keys[i],QColor(edits[i]->text()).name());
             QSettings().setValue(QStringLiteral("ui/density"),density->currentIndex());
+            QSettings().setValue("ui/fontFamily",fontFamily->currentFont().family());
+            QSettings().setValue("ui/fontSize",fontSize->value());
             applyTheme(11);
         };
         connect(density,&QComboBox::currentIndexChanged,&dialog,preview);
+        connect(fontFamily,&QFontComboBox::currentFontChanged,&dialog,preview);
+        connect(fontSize,&QSpinBox::valueChanged,&dialog,preview);
         for(auto *edit:edits)connect(edit,&QLineEdit::editingFinished,&dialog,preview);
+        auto *named=new QComboBox(&dialog);named->setObjectName("SavedUserThemes");
+        auto refreshNames=[=]{named->clear();named->addItems(QSettings().value("ui/namedThemes").toMap().keys());};refreshNames();
+        form->addRow(QStringLiteral("저장한 테마"),named);
+        auto *management=new QHBoxLayout;layout->addLayout(management);
+        auto addManagement=[&](const QString &label,const char *id){auto *button=new QPushButton(label,&dialog);button->setObjectName(id);management->addWidget(button);return button;};
+        auto snapshot=[=]{QVariantMap values;for(int i=0;i<keys.size();++i)values.insert(keys[i],edits[i]->text());values.insert("density",density->currentIndex());values.insert("fontFamily",fontFamily->currentFont().family());values.insert("fontSize",fontSize->value());return values;};
+        connect(addManagement(QStringLiteral("다른 이름으로 저장"),"SaveNamedTheme"),&QPushButton::clicked,&dialog,[&,snapshot,refreshNames]{
+            for(auto *edit:edits)if(!QColor(edit->text()).isValid()){edit->setFocus();return;}
+            bool ok=false;const auto name=QInputDialog::getText(&dialog,QStringLiteral("테마 저장"),QStringLiteral("이름"),QLineEdit::Normal,{},&ok).trimmed();if(!ok||name.isEmpty()||name.size()>80)return;
+            auto themes=QSettings().value("ui/namedThemes").toMap();if(themes.contains(name)&&QMessageBox::question(&dialog,QStringLiteral("테마 저장"),QStringLiteral("같은 이름의 테마를 덮어쓸까요?"))!=QMessageBox::Yes)return;
+            themes.insert(name,snapshot());QSettings().setValue("ui/namedThemes",themes);refreshNames();named->setCurrentText(name);
+        });
+        connect(addManagement(QStringLiteral("불러오기"),"LoadNamedTheme"),&QPushButton::clicked,&dialog,[=]{
+            const auto values=QSettings().value("ui/namedThemes").toMap().value(named->currentText()).toMap();if(values.isEmpty())return;
+            for(const auto &key:keys)if(!QColor(values.value(key).toString()).isValid())return;
+            for(int i=0;i<keys.size();++i)edits[i]->setText(values.value(keys[i]).toString());
+            density->setCurrentIndex(qBound(0,values.value("density",1).toInt(),2));fontFamily->setCurrentFont(QFont(values.value("fontFamily",QApplication::font().family()).toString()));fontSize->setValue(values.value("fontSize",QApplication::font().pointSize()).toInt());preview();
+        });
+        connect(addManagement(QStringLiteral("이름 변경"),"RenameNamedTheme"),&QPushButton::clicked,&dialog,[&,refreshNames]{
+            const auto old=named->currentText();if(old.isEmpty())return;bool ok=false;
+            const auto name=QInputDialog::getText(&dialog,QStringLiteral("테마 이름 변경"),QStringLiteral("이름"),QLineEdit::Normal,old,&ok).trimmed();if(!ok||name.isEmpty()||name.size()>80||name==old)return;
+            auto themes=QSettings().value("ui/namedThemes").toMap();if(themes.contains(name)&&QMessageBox::question(&dialog,QStringLiteral("테마 이름 변경"),QStringLiteral("같은 이름의 테마를 덮어쓸까요?"))!=QMessageBox::Yes)return;
+            const auto values=themes.take(old);themes.insert(name,values);QSettings().setValue("ui/namedThemes",themes);refreshNames();named->setCurrentText(name);
+        });
+        connect(addManagement(QStringLiteral("삭제"),"DeleteNamedTheme"),&QPushButton::clicked,&dialog,[&,refreshNames]{
+            const auto name=named->currentText();if(name.isEmpty()||QMessageBox::question(&dialog,QStringLiteral("테마 삭제"),QStringLiteral("선택한 테마를 삭제할까요?"))!=QMessageBox::Yes)return;
+            auto themes=QSettings().value("ui/namedThemes").toMap();themes.remove(name);QSettings().setValue("ui/namedThemes",themes);refreshNames();
+        });
         auto *transfer=new QHBoxLayout;layout->addLayout(transfer);
         auto *importTheme=new QPushButton(QStringLiteral("가져오기"),&dialog);transfer->addWidget(importTheme);
         auto *exportTheme=new QPushButton(QStringLiteral("내보내기"),&dialog);transfer->addWidget(exportTheme);
-        connect(exportTheme,&QPushButton::clicked,&dialog,[&dialog,keys,edits,density]{
+        connect(exportTheme,&QPushButton::clicked,&dialog,[&dialog,keys,edits,density,fontFamily,fontSize]{
             for(auto *edit:edits)if(!QColor(edit->text()).isValid())return;
             const auto path=QFileDialog::getSaveFileName(&dialog,QStringLiteral("테마 내보내기"),{},QStringLiteral("JSON (*.json)"));if(path.isEmpty())return;
             QJsonObject values;for(int i=0;i<keys.size();++i)values.insert(keys[i],QColor(edits[i]->text()).name());
             values.insert("schema",1);values.insert("density",density->currentIndex());
+            values.insert("fontFamily",fontFamily->currentFont().family());values.insert("fontSize",fontSize->value());
             QFile file(path);if(file.open(QIODevice::WriteOnly))file.write(QJsonDocument(values).toJson());
         });
-        connect(importTheme,&QPushButton::clicked,&dialog,[&dialog,keys,edits,density,preview]{
+        connect(importTheme,&QPushButton::clicked,&dialog,[&dialog,keys,edits,density,fontFamily,fontSize,preview]{
             const auto path=QFileDialog::getOpenFileName(&dialog,QStringLiteral("테마 가져오기"),{},QStringLiteral("JSON (*.json)"));if(path.isEmpty())return;
             QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.size()>65536)return;
             QJsonParseError error;const auto document=QJsonDocument::fromJson(file.readAll(),&error);
             if(error.error!=QJsonParseError::NoError||!document.isObject())return;
             const auto values=document.object();if(values.value("schema").toInt()!=1)return;
-            for(const auto &key:values.keys())if(key!="schema"&&key!="density"&&!keys.contains(key))return;
+            for(const auto &key:values.keys())if(key!="schema"&&key!="density"&&key!="fontFamily"&&key!="fontSize"&&!keys.contains(key))return;
+            if(values.contains("fontFamily")&&(!values.value("fontFamily").isString()||values.value("fontFamily").toString().size()>200))return;
+            if(values.contains("fontSize")&&(!values.value("fontSize").isDouble()||values.value("fontSize").toDouble()!=values.value("fontSize").toInt()||values.value("fontSize").toInt()<7||values.value("fontSize").toInt()>20))return;
             for(const auto &key:keys)if(!values.value(key).isString()||!QColor(values.value(key).toString()).isValid())return;
             const auto level=values.value("density");if(!level.isDouble()||level.toDouble()!=level.toInt(-1)||level.toInt()<0||level.toInt()>2)return;
             for(int i=0;i<keys.size();++i)edits[i]->setText(values.value(keys[i]).toString());
+            if(values.contains("fontFamily"))fontFamily->setCurrentFont(QFont(values.value("fontFamily").toString()));
+            if(values.contains("fontSize"))fontSize->setValue(values.value("fontSize").toInt());
             density->setCurrentIndex(level.toInt());preview();
         });
         auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel|QDialogButtonBox::Apply|QDialogButtonBox::RestoreDefaults,&dialog);layout->addWidget(buttons);
         connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[&,preview]{
             for(auto *edit:edits)if(!QColor(edit->text()).isValid()){edit->setFocus();return;}
-            preview();saved.clear();for(const auto &key:keys)saved<<QSettings().value(QStringLiteral("ui/customTheme/")+key);previous=11;savedDensity=density->currentIndex();
+            preview();saved.clear();for(const auto &key:keys)saved<<QSettings().value(QStringLiteral("ui/customTheme/")+key);previous=11;savedDensity=density->currentIndex();savedFamily=QSettings().value("ui/fontFamily");savedSize=QSettings().value("ui/fontSize");
         });
         connect(buttons->button(QDialogButtonBox::RestoreDefaults),&QPushButton::clicked,&dialog,[=]{
             const QStringList reset{"#181818","#222222","#323232","#484848","#383838","#e8e8e8"};
-            for(int i=0;i<edits.size();++i)edits[i]->setText(reset[i]);density->setCurrentIndex(1);preview();
+            for(int i=0;i<edits.size();++i)edits[i]->setText(reset[i]);density->setCurrentIndex(1);fontFamily->setCurrentFont(QApplication::font());fontSize->setValue(QApplication::font().pointSize());preview();
         });
         connect(buttons,&QDialogButtonBox::accepted,&dialog,[&dialog,edits,preview]{for(auto *edit:edits)if(!QColor(edit->text()).isValid()){edit->setFocus();return;}preview();dialog.accept();});
         connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         if(dialog.exec()!=QDialog::Accepted) {
             for(int i=0;i<keys.size();++i) {const auto key=QStringLiteral("ui/customTheme/")+keys[i];if(saved[i].isValid())QSettings().setValue(key,saved[i]);else QSettings().remove(key);}
-            QSettings().setValue(QStringLiteral("ui/density"),savedDensity);applyTheme(previous);
+            QSettings().setValue(QStringLiteral("ui/density"),savedDensity);
+            if(savedFamily.isValid())QSettings().setValue("ui/fontFamily",savedFamily);else QSettings().remove("ui/fontFamily");
+            if(savedSize.isValid())QSettings().setValue("ui/fontSize",savedSize);else QSettings().remove("ui/fontSize");
+            applyTheme(previous);
         }
     });
 

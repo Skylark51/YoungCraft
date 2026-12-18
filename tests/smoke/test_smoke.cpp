@@ -60,6 +60,9 @@
 #include <QDoubleSpinBox>
 #include <QSettings>
 #include <QComboBox>
+#include <QFontComboBox>
+#include <QFontDatabase>
+#include <QSpinBox>
 #include <QActionGroup>
 #include <QMenuBar>
 #include <QMenu>
@@ -177,6 +180,7 @@ private slots:
     void saveChoicesAndFormats();
     void dialogThemeSynchronization();
     void monochromeThemePreservesCanvas();
+    void customThemeFontsAndLayout();
     void orbitalStudyControlsAndRendering();
     void orbitalResponsiveSidebar();
     void orbitalThemesAndPatterns();
@@ -4519,6 +4523,41 @@ void SmokeTest::monochromeThemePreservesCanvas(){
     QSettings().setValue("ui/customTheme/paper","invalid");
     window.findChild<QAction*>("PastelTheme11")->trigger();
     QCOMPARE(window.palette().color(QPalette::Window),QColor("#181818"));
+}
+
+void SmokeTest::customThemeFontsAndLayout(){
+    QFontDatabase::addApplicationFont("C:/Windows/Fonts/segoeui.ttf");
+    QFontDatabase::addApplicationFont("C:/Windows/Fonts/malgun.ttf");
+    const auto oldOrg=QCoreApplication::organizationName(),oldApp=QCoreApplication::applicationName();
+    QCoreApplication::setOrganizationName("YoungcraftTest");QCoreApplication::setApplicationName("ThemeEditor");QSettings().clear();
+    auto cleanup=qScopeGuard([&]{QSettings().clear();QCoreApplication::setOrganizationName(oldOrg);QCoreApplication::setApplicationName(oldApp);});
+    MainWindow window;const auto background=window.m_view->style().background;
+    QVariantMap theme{{"paper","#242424"},{"surface","#303030"},{"tint","#404040"},{"ink","#505050"},{"border","#606060"},{"text","#eeeeee"},{"fontFamily","Segoe UI"},{"fontSize",12},{"density",0}};
+    QSettings().setValue("ui/namedThemes",QVariantMap{{QStringLiteral("검증 테마"),theme}});
+    QAction *editor=nullptr;for(auto *action:window.findChildren<QAction*>())if(action->text()==QStringLiteral("테마 사용자 지정..."))editor=action;QVERIFY(editor);
+    const auto prefix=qEnvironmentVariable("YOUNGCRAFT_THEME_PREVIEW");
+    QTimer::singleShot(0,&window,[&]{
+        auto *dialog=window.findChild<QDialog*>("CustomThemeEditor");QVERIFY(dialog);
+        QTimer::singleShot(2000,dialog,&QDialog::reject);
+        auto *load=dialog->findChild<QPushButton*>("LoadNamedTheme");QVERIFY(load);load->click();
+        QCOMPARE(QSettings().value("ui/fontSize").toInt(),12);
+        QCOMPARE(window.palette().color(QPalette::Window),QColor("#242424"));
+        QCOMPARE(window.m_view->style().background,background);
+        if(!prefix.isEmpty())QVERIFY(dialog->grab().save(prefix+"-editor.png"));
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+        dialog->findChild<QSpinBox*>("ThemeFontSize")->setValue(16);
+        dialog->reject();
+    });
+    editor->trigger();
+    QCOMPARE(QSettings().value("ui/fontSize").toInt(),12);
+    QCOMPARE(QSettings().value("ui/namedThemes").toMap().size(),1);
+    MainWindow reopened;QVERIFY(reopened.styleSheet().contains("12pt"));
+    for(int index=7;index<=10;++index)for(const auto &size:{QSize(1366,768),QSize(1920,1080),QSize(2560,1440)}){
+        window.findChild<QAction*>(QString("PastelTheme%1").arg(index))->trigger();window.resize(size);window.show();QTest::qWait(20);
+        QVERIFY(window.m_view->width()>0);QVERIFY(window.m_view->height()>0);
+        QCOMPARE(window.m_view->style().background,background);
+        if(!prefix.isEmpty())QVERIFY(window.grab().save(prefix+QString("-%1-%2.png").arg(index).arg(size.width())));
+    }
 }
 
 void SmokeTest::dialogThemeSynchronization(){
