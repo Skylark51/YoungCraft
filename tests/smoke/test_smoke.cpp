@@ -4532,6 +4532,8 @@ void SmokeTest::customThemeFontsAndLayout(){
     QCoreApplication::setOrganizationName("YoungcraftTest");QCoreApplication::setApplicationName("ThemeEditor");QSettings().clear();
     auto cleanup=qScopeGuard([&]{QSettings().clear();QCoreApplication::setOrganizationName(oldOrg);QCoreApplication::setApplicationName(oldApp);});
     MainWindow window;const auto background=window.m_view->style().background;
+    const auto water=XYZParser::parseText(QStringLiteral("O 0 0 0\nH 0.9572 0 0\nH -0.239987 0.927297 0"));
+    QVERIFY(water.success);window.m_data=water.data;window.m_view->setMolecule(water.data.molecule);window.m_analysis->setData(water.data);window.updatePanelActions();
     QVariantMap theme{{"paper","#242424"},{"surface","#303030"},{"tint","#404040"},{"ink","#505050"},{"border","#606060"},{"text","#eeeeee"},{"fontFamily","Segoe UI"},{"fontSize",12},{"density",0}};
     QSettings().setValue("ui/namedThemes",QVariantMap{{QStringLiteral("검증 테마"),theme}});
     QAction *editor=nullptr;for(auto *action:window.findChildren<QAction*>())if(action->text()==QStringLiteral("테마 사용자 지정..."))editor=action;QVERIFY(editor);
@@ -4553,9 +4555,11 @@ void SmokeTest::customThemeFontsAndLayout(){
     QCOMPARE(QSettings().value("ui/namedThemes").toMap().size(),1);
     MainWindow reopened;QVERIFY(reopened.styleSheet().contains("12pt"));
     for(int index=7;index<=10;++index)for(const auto &size:{QSize(1366,768),QSize(1920,1080),QSize(2560,1440)}){
-        window.findChild<QAction*>(QString("PastelTheme%1").arg(index))->trigger();window.resize(size);window.show();QTest::qWait(20);
+        window.findChild<QAction*>(QString("PastelTheme%1").arg(index))->trigger();window.setMinimumSize(size);window.resize(size);window.show();QTest::qWait(120);
+        QCOMPARE(window.size(),size);
         QVERIFY(window.m_view->width()>0);QVERIFY(window.m_view->height()>0);
         QCOMPARE(window.m_view->style().background,background);
+        if(qEnvironmentVariable("QT_QPA_PLATFORM")=="windows")QVERIFY(window.m_view->isValid());
         if(!prefix.isEmpty())QVERIFY(window.grab().save(prefix+QString("-%1-%2.png").arg(index).arg(size.width())));
     }
 }
