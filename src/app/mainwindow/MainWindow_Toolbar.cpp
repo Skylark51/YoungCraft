@@ -32,6 +32,14 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidgetAction>
+#include <QColorDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLineEdit>
+#include <QFileDialog>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include <algorithm>
 #include <cmath>
@@ -940,7 +948,12 @@ void MainWindow::createToolBar() {
         {QStringLiteral("오트밀 아틀리에"), QStringLiteral("오트밀 종이 · 부드러운 모카 잉크"), "#f6f1e7", "#fffdf7", "#e6d8bb", "#79634c", "#ded1bc"},
         {QStringLiteral("로즈 밀크"), QStringLiteral("빛바랜 장미 · 우윳빛 도자기"), "#f8eef0", "#fffcfc", "#edced7", "#865e6d", "#e4cbd3"},
         {QStringLiteral("살구 다실"), QStringLiteral("살구빛 햇살 · 크림색 찻잔"), "#faf0e8", "#fffdf9", "#f0d2b8", "#865f49", "#e5cfbd"},
-        {QStringLiteral("교수님이 보고있어"), QStringLiteral("교수님 사진 배경 · 불투명도 60% · 차분한 블루 그레이"), "#edf1f5", "#fbfcfe", "#ced9e3", "#4c6278", "#c7d1dc"}
+        {QStringLiteral("교수님이 보고있어"), QStringLiteral("교수님 사진 배경 · 불투명도 60% · 차분한 블루 그레이"), "#edf1f5", "#fbfcfe", "#ced9e3", "#4c6278", "#c7d1dc"},
+        {QStringLiteral("Black"), QStringLiteral("검정"), "#101010", "#1e1e1e", "#303030", "#484848", "#383838"},
+        {QStringLiteral("Dark"), QStringLiteral("어두운 회색"), "#181818", "#222222", "#323232", "#484848", "#383838"},
+        {QStringLiteral("Gray"), QStringLiteral("회색"), "#303030", "#393939", "#454545", "#555555", "#555555"},
+        {QStringLiteral("Light"), QStringLiteral("밝은 회색"), "#f2f2f2", "#ffffff", "#e5e5e5", "#555555", "#cccccc"},
+        {QStringLiteral("사용자 테마"), QStringLiteral("사용자 지정 색상"), "#181818", "#222222", "#323232", "#484848", "#383838"}
     };
     auto *themeMenu = viewMenu->addMenu(QStringLiteral("테마"));
     auto *paletteMenu = themeMenu->addMenu(QStringLiteral("팔레트"));
@@ -972,7 +985,15 @@ void MainWindow::createToolBar() {
     }
     auto applyTheme = [this,toolbar,themes,themeGroup](int index) {
         index = qBound(0, index, int(themes.size())-1);
-        const auto &t=themes[index];
+        auto t=themes[index];
+        if(index==11) {
+            QString *fields[]={&t.paper,&t.surface,&t.tint,&t.ink,&t.border};
+            const char *keys[]={"paper","surface","tint","ink","border"};
+            for(int i=0;i<5;++i) {
+                const QColor saved(QSettings().value(QStringLiteral("ui/customTheme/")+keys[i],*fields[i]).toString());
+                if(saved.isValid())*fields[i]=saved.name();
+            }
+        }
         setProperty("professorBackdrop", index == 6);
         auto *glowTimer=findChild<QTimer*>(QStringLiteral("ProfessorGlowTimer"));
         if(!glowTimer) {
@@ -984,8 +1005,10 @@ void MainWindow::createToolBar() {
             });
         }
         if(index==6)glowTimer->start();else glowTimer->stop();
-        const QString text="#34404b",field=t.surface;
-        const QString border=QColor(t.ink).lighter(150).name();
+        const bool dark = QColor(t.paper).lightness()<128;
+        const QColor customText(QSettings().value(QStringLiteral("ui/customTheme/text"),dark ? "#e8e8e8" : "#34404b").toString());
+        const QString text=index==11 && customText.isValid() ? customText.name() : dark ? QStringLiteral("#e8e8e8") : QStringLiteral("#34404b"),field=t.surface;
+        const QString border=index >= 7 ? t.border : QColor(t.ink).lighter(150).name();
         setProperty("appPattern",QSettings().value(QStringLiteral("ui/patternTemplate"),-1).toInt());
         setProperty("appPatternPaper",QColor(t.paper));
         setProperty("appPatternInk",QColor(t.ink));
@@ -1002,15 +1025,10 @@ void MainWindow::createToolBar() {
         colors.setColor(QPalette::HighlightedText,Qt::white);
         colors.setColor(QPalette::ToolTipBase,QColor(field));
         colors.setColor(QPalette::ToolTipText,QColor(text));
+        colors.setColor(QPalette::Disabled,QPalette::Text,QColor("#777777"));
+        colors.setColor(QPalette::Disabled,QPalette::WindowText,QColor("#777777"));
+        colors.setColor(QPalette::Disabled,QPalette::ButtonText,QColor("#777777"));
         setPalette(colors);
-        // Match the molecular canvas to the selected paper palette, including
-        // existing saved dark backgrounds. Explicit style edits still work.
-        m_style.background=QColor(t.paper);
-        for (auto *view:findChildren<MoleculeView *>()) {
-            auto style=view->style();style.background=m_style.background;view->setStyle(style);
-        }
-        for (const auto &document:m_documents) document->style.background=QColor(t.paper);
-        if(m_emptyDocument)m_emptyDocument->style.background=QColor(t.paper);
         setStyleSheet(QStringLiteral(
             "QMainWindow,QDockWidget,QToolBar,QStatusBar { background:%1; color:%2; }"
             "QLabel,QCheckBox,QRadioButton,QGroupBox { color:%2; }"
@@ -1023,9 +1041,9 @@ void MainWindow::createToolBar() {
             "QMainWindow::separator:hover { background:%3; }"
             "QDockWidget QStackedWidget,QDockWidget QScrollArea,QDockWidget QTabWidget::pane { background:%1; border:0; }"
             "QWidget#StructureToolsContainer,QWidget#StructureDisplayPage,QWidget#StructureDisplayContent,QWidget#StructureToolSection,QWidget#StructureEditPage,QDockWidget QScrollArea > QWidget { background:%1; }"
-            "QDockWidget QAbstractItemView { border:1px solid %6; border-radius:4px; }"
+            "QDockWidget QAbstractItemView { border:1px solid %6; border-radius:2px; }"
             "QHeaderView::section { background:%7; color:%2; border:0; padding:4px; }"
-            "QToolButton,QPushButton,QComboBox { padding:5px; border:1px solid %6; border-radius:6px; background:%4; color:%2; }"
+            "QToolButton,QPushButton,QComboBox { padding:4px; border:1px solid %6; border-radius:2px; background:%4; color:%2; }"
             "QToolButton:checked,QPushButton:checked,QTabBar::tab:selected { background:%3; color:%5; }"
             "QToolButton:hover,QPushButton:hover { border:1px solid %3; background:%7; }"
             "QToolButton:checked:hover,QPushButton:checked:hover { background:%3; }"
@@ -1069,7 +1087,18 @@ void MainWindow::createToolBar() {
             "QWidget#MoleculeViewport { background:%1; }"
             "QToolTip { background:%4; color:%2; border:1px solid %6; padding:5px; }"
         ).arg(t.paper,text,t.ink,field,QStringLiteral("#ffffff"),border,t.tint));
-        for (auto *action : findChildren<QAction *>()) {
+        const int density=qBound(0,QSettings().value(QStringLiteral("ui/density"),1).toInt(),2);
+        setStyleSheet(styleSheet()+QStringLiteral(
+            "QToolButton,QPushButton,QComboBox,QTabBar::tab {border-radius:2px;}"
+            "QToolButton[sidebarButton=true],QPushButton[sidebarButton=true],QToolButton[structureTool=true],"
+            "QToolBar#MainToolBar QToolButton[workflowTool=true],QToolButton[analysisNavigation=true],"
+            "QTabWidget#StructureToolsTabs QTabBar::tab {border-radius:2px;}"
+            "QLineEdit,QSpinBox,QDoubleSpinBox {border:1px solid %1;border-radius:2px;padding:%2px;}"
+            "QPushButton:focus,QToolButton:focus,QLineEdit:focus,QComboBox:focus {border:1px solid %3;}"
+            "QPushButton:pressed,QToolButton:pressed {background:%4;}"
+            "QDialog {background:%5;color:%6;}"
+        ).arg(border).arg(2+density).arg(dark ? "#b8b8b8" : "#555555",t.ink,t.paper,text));
+        if (index < 7) for (auto *action : findChildren<QAction *>()) {
             const auto operation = action->property("operationIcon");
             if (operation.isValid()) {
                 action->setIcon(uiIcon(static_cast<UiIcon>(operation.toInt()), this));
@@ -1087,7 +1116,7 @@ void MainWindow::createToolBar() {
             action->setText(button->accessibleName());
             action->setToolTip(button->toolTip());
         }
-        for (int tab = 0; tab < m_structureTabs->count(); ++tab)
+        if (index < 7) for (int tab = 0; tab < m_structureTabs->count(); ++tab)
             m_structureTabs->setTabIcon(tab, actionIcon(tab == 0 ? 9 : tab == 1 ? 2 : 3, QColor(t.ink)));
         themeGroup->actions().at(index)->setChecked(true);
         for(auto *view:findChildren<MoleculeView *>())view->update();
@@ -1097,6 +1126,80 @@ void MainWindow::createToolBar() {
     };
     connect(themeGroup, &QActionGroup::triggered, this, [applyTheme](QAction *action) {
         applyTheme(action->data().toInt());
+    });
+    themeMenu->addAction(QStringLiteral("테마 사용자 지정..."),this,[this,applyTheme,themes] {
+        QDialog dialog(this);
+        dialog.setWindowTitle(QStringLiteral("테마 사용자 지정"));
+        dialog.setObjectName(QStringLiteral("CustomThemeEditor"));
+        auto *layout=new QVBoxLayout(&dialog);
+        auto *form=new QFormLayout;
+        layout->addLayout(form);
+        QStringList keys{"paper","surface","tint","ink","border","text"};
+        QStringList labels{QStringLiteral("창 배경"),QStringLiteral("컨트롤 배경"),QStringLiteral("마우스 오버"),QStringLiteral("선택 배경"),QStringLiteral("구분선"),QStringLiteral("글자")};
+        int previous=qBound(0,QSettings().value("ui/theme",8).toInt(),int(themes.size())-1);
+        const auto base=themes[previous];
+        QStringList defaults{base.paper,base.surface,base.tint,base.ink,base.border,QColor(base.paper).lightness()<128 ? "#e8e8e8" : "#34404b"};
+        QVariantList saved;
+        QList<QLineEdit*> edits;
+        for(int i=0;i<keys.size();++i) {
+            const auto key=QStringLiteral("ui/customTheme/")+keys[i];
+            saved<<QSettings().value(key);
+            auto *row=new QWidget(&dialog);auto *rowLayout=new QHBoxLayout(row);rowLayout->setContentsMargins(0,0,0,0);
+            auto *edit=new QLineEdit(QSettings().value(key,defaults[i]).toString(),row);
+            edit->setMaxLength(7);edits<<edit;rowLayout->addWidget(edit);
+            auto *choose=new QPushButton(QStringLiteral("色"),row);rowLayout->addWidget(choose);
+            connect(choose,&QPushButton::clicked,&dialog,[edit,&dialog]{const auto color=QColorDialog::getColor(QColor(edit->text()),&dialog);if(color.isValid()){edit->setText(color.name());emit edit->editingFinished();}});
+            form->addRow(labels[i],row);
+        }
+        auto *density=new QComboBox(&dialog);
+        density->addItems({QStringLiteral("Compact"),QStringLiteral("Normal"),QStringLiteral("Spacious")});
+        int savedDensity=qBound(0,QSettings().value("ui/density",1).toInt(),2);
+        density->setCurrentIndex(savedDensity);form->addRow(QStringLiteral("화면 밀도"),density);
+        auto preview=[=] {
+            for(auto *edit:edits)if(!QColor(edit->text()).isValid())return;
+            for(int i=0;i<keys.size();++i)QSettings().setValue(QStringLiteral("ui/customTheme/")+keys[i],QColor(edits[i]->text()).name());
+            QSettings().setValue(QStringLiteral("ui/density"),density->currentIndex());
+            applyTheme(11);
+        };
+        connect(density,&QComboBox::currentIndexChanged,&dialog,preview);
+        for(auto *edit:edits)connect(edit,&QLineEdit::editingFinished,&dialog,preview);
+        auto *transfer=new QHBoxLayout;layout->addLayout(transfer);
+        auto *importTheme=new QPushButton(QStringLiteral("가져오기"),&dialog);transfer->addWidget(importTheme);
+        auto *exportTheme=new QPushButton(QStringLiteral("내보내기"),&dialog);transfer->addWidget(exportTheme);
+        connect(exportTheme,&QPushButton::clicked,&dialog,[&dialog,keys,edits,density]{
+            for(auto *edit:edits)if(!QColor(edit->text()).isValid())return;
+            const auto path=QFileDialog::getSaveFileName(&dialog,QStringLiteral("테마 내보내기"),{},QStringLiteral("JSON (*.json)"));if(path.isEmpty())return;
+            QJsonObject values;for(int i=0;i<keys.size();++i)values.insert(keys[i],QColor(edits[i]->text()).name());
+            values.insert("schema",1);values.insert("density",density->currentIndex());
+            QFile file(path);if(file.open(QIODevice::WriteOnly))file.write(QJsonDocument(values).toJson());
+        });
+        connect(importTheme,&QPushButton::clicked,&dialog,[&dialog,keys,edits,density,preview]{
+            const auto path=QFileDialog::getOpenFileName(&dialog,QStringLiteral("테마 가져오기"),{},QStringLiteral("JSON (*.json)"));if(path.isEmpty())return;
+            QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.size()>65536)return;
+            QJsonParseError error;const auto document=QJsonDocument::fromJson(file.readAll(),&error);
+            if(error.error!=QJsonParseError::NoError||!document.isObject())return;
+            const auto values=document.object();if(values.value("schema").toInt()!=1)return;
+            for(const auto &key:values.keys())if(key!="schema"&&key!="density"&&!keys.contains(key))return;
+            for(const auto &key:keys)if(!values.value(key).isString()||!QColor(values.value(key).toString()).isValid())return;
+            const auto level=values.value("density");if(!level.isDouble()||level.toDouble()!=level.toInt(-1)||level.toInt()<0||level.toInt()>2)return;
+            for(int i=0;i<keys.size();++i)edits[i]->setText(values.value(keys[i]).toString());
+            density->setCurrentIndex(level.toInt());preview();
+        });
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel|QDialogButtonBox::Apply|QDialogButtonBox::RestoreDefaults,&dialog);layout->addWidget(buttons);
+        connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[&,preview]{
+            for(auto *edit:edits)if(!QColor(edit->text()).isValid()){edit->setFocus();return;}
+            preview();saved.clear();for(const auto &key:keys)saved<<QSettings().value(QStringLiteral("ui/customTheme/")+key);previous=11;savedDensity=density->currentIndex();
+        });
+        connect(buttons->button(QDialogButtonBox::RestoreDefaults),&QPushButton::clicked,&dialog,[=]{
+            const QStringList reset{"#181818","#222222","#323232","#484848","#383838","#e8e8e8"};
+            for(int i=0;i<edits.size();++i)edits[i]->setText(reset[i]);density->setCurrentIndex(1);preview();
+        });
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,[&dialog,edits,preview]{for(auto *edit:edits)if(!QColor(edit->text()).isValid()){edit->setFocus();return;}preview();dialog.accept();});
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        if(dialog.exec()!=QDialog::Accepted) {
+            for(int i=0;i<keys.size();++i) {const auto key=QStringLiteral("ui/customTheme/")+keys[i];if(saved[i].isValid())QSettings().setValue(key,saved[i]);else QSettings().remove(key);}
+            QSettings().setValue(QStringLiteral("ui/density"),savedDensity);applyTheme(previous);
+        }
     });
 
     auto *patternMenu = themeMenu->addMenu(QStringLiteral("대화상자·시작 화면 문양"));
@@ -1127,7 +1230,7 @@ void MainWindow::createToolBar() {
     connect(patternGroup, &QActionGroup::triggered, this, [applyPattern](QAction *action) {
         applyPattern(action->isChecked() ? action->data().toInt() : -1);
     });
-    applyTheme(QSettings().value(QStringLiteral("ui/theme"), 0).toInt());
+    applyTheme(QSettings().value(QStringLiteral("ui/theme"), 8).toInt());
     applyPattern(QSettings().value(QStringLiteral("ui/patternTemplate"), -1).toInt());
     updatePanelActions();
 }

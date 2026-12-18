@@ -176,6 +176,7 @@ private slots:
     void frequencyPagingAndDetails();
     void saveChoicesAndFormats();
     void dialogThemeSynchronization();
+    void monochromeThemePreservesCanvas();
     void orbitalStudyControlsAndRendering();
     void orbitalResponsiveSidebar();
     void orbitalThemesAndPatterns();
@@ -4498,6 +4499,26 @@ void SmokeTest::editorVisualPreview(){
     auto before=v->molecule();w.setDrawingMode(false);v->setBondCentricMode(true);int index=before.bondIndex(1,2);QVERIFY(index>=0);v->m_activeBond=index;
     auto p=v->project(before.atoms[2].position,v->viewProjection());QPoint start(qRound(p.x()),qRound(p.y())),end=start+QPoint(40,0);
     QTest::mousePress(v,Qt::RightButton,Qt::NoModifier,start);QMouseEvent e(QEvent::MouseMove,QPointF(end),QPointF(v->mapToGlobal(end)),Qt::NoButton,Qt::RightButton,Qt::NoModifier);QApplication::sendEvent(v,&e);QCOMPARE(v->molecule().atoms[2].position,before.atoms[2].position);QVERIFY(v->m_centricDrag);QTest::mouseRelease(v,Qt::RightButton,Qt::NoModifier,end);QVERIFY(qAbs(GeometryEditor::distance(v->molecule(),1,2)-GeometryEditor::distance(before,1,2)-0.4)<1e-4);w.undoDrawingEdit();QCOMPARE(v->molecule().atoms[2].position,before.atoms[2].position);
+}
+
+void SmokeTest::monochromeThemePreservesCanvas(){
+    const auto oldOrg=QCoreApplication::organizationName(),oldApp=QCoreApplication::applicationName();
+    QCoreApplication::setOrganizationName("YoungcraftTest");QCoreApplication::setApplicationName("MonochromeTheme");QSettings().clear();
+    auto cleanup=qScopeGuard([&]{QSettings().clear();QCoreApplication::setOrganizationName(oldOrg);QCoreApplication::setApplicationName(oldApp);});
+    MainWindow window;
+    const auto background=window.m_view->style().background;
+    QCOMPARE(QSettings().value("ui/theme").toInt(),8);
+    for(int i=7;i<=11;++i){
+        auto *action=window.findChild<QAction*>(QString("PastelTheme%1").arg(i));QVERIFY(action);action->trigger();
+        QCOMPARE(window.m_view->style().background,background);
+        QCOMPARE(QSettings().value("ui/theme").toInt(),i);
+    }
+    QSettings().setValue("ui/customTheme/paper","#272727");
+    window.findChild<QAction*>("PastelTheme11")->trigger();
+    QCOMPARE(window.palette().color(QPalette::Window),QColor("#272727"));
+    QSettings().setValue("ui/customTheme/paper","invalid");
+    window.findChild<QAction*>("PastelTheme11")->trigger();
+    QCOMPARE(window.palette().color(QPalette::Window),QColor("#181818"));
 }
 
 void SmokeTest::dialogThemeSynchronization(){

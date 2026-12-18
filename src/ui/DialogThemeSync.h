@@ -45,8 +45,8 @@ private:
             dialog->setAttribute(Qt::WA_TranslucentBackground,false);
             dialog->setWindowOpacity(1.0);
         }
-        QString rules=QStringLiteral("QDialog[appThemeDialog=\"true\"] {background:%1; color:#34404b;}")
-            .arg(m_owner->property("appPatternPaper").value<QColor>().name());
+        QString rules=QStringLiteral("QDialog[appThemeDialog=\"true\"] {background:%1; color:%2;}")
+            .arg(m_owner->property("appPatternPaper").value<QColor>().name(), m_owner->palette().color(QPalette::WindowText).name());
         if(active(dialog))rules+=QStringLiteral(
             "QDialog[appThemeDialog=\"true\"] QStackedWidget, QDialog[appThemeDialog=\"true\"] QScrollArea, "
             "QDialog[appThemeDialog=\"true\"] QAbstractItemView, QDialog[appThemeDialog=\"true\"] QTabWidget::pane, "
