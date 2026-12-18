@@ -1029,12 +1029,15 @@ void MainWindow::createToolBar() {
         colors.setColor(QPalette::HighlightedText,Qt::white);
         colors.setColor(QPalette::ToolTipBase,QColor(field));
         colors.setColor(QPalette::ToolTipText,QColor(text));
-        colors.setColor(QPalette::Disabled,QPalette::Text,QColor("#777777"));
-        colors.setColor(QPalette::Disabled,QPalette::WindowText,QColor("#777777"));
-        colors.setColor(QPalette::Disabled,QPalette::ButtonText,QColor("#777777"));
+        colors.setColor(QPalette::Disabled,QPalette::Text,QColor(dark ? "#ababab" : "#656565"));
+        colors.setColor(QPalette::Disabled,QPalette::WindowText,QColor(dark ? "#ababab" : "#656565"));
+        colors.setColor(QPalette::Disabled,QPalette::ButtonText,QColor(dark ? "#ababab" : "#656565"));
+        QApplication::setPalette(colors);
         setPalette(colors);
         setStyleSheet(QStringLiteral(
             "QMainWindow,QDockWidget,QToolBar,QStatusBar { background:%1; color:%2; }"
+            "QScrollArea,QScrollArea > QWidget,QScrollArea > QWidget > QWidget,QWidget#MMOptimizationPanel,"
+            "QStackedWidget,QStackedWidget > .QWidget,QDockWidget > .QWidget,QToolBox::page {background:%1;color:%2;}"
             "QLabel,QCheckBox,QRadioButton,QGroupBox { color:%2; }"
             "QToolBar { border:0; spacing:4px; padding:4px; }"
             "QDockWidget { border:0; }"
@@ -1103,7 +1106,7 @@ void MainWindow::createToolBar() {
             "QDialog {background:%5;color:%6;}"
             "QDialog QTabWidget QStackedWidget > QWidget,QDialog QScrollArea > QWidget > QWidget {background:%5;color:%6;}"
             "QDialog QTabWidget QLabel {color:%6;background:transparent;}"
-            "QDialog QPushButton:disabled,QDialog QLabel:disabled {color:%3;}"
+            "QPushButton:disabled,QLabel:disabled,QCheckBox:disabled,QRadioButton:disabled,QToolButton:disabled {color:%3;}"
             "QDialog QSlider::groove:horizontal {height:4px;background:%1;}"
             "QDialog QSlider::handle:horizontal {width:12px;margin:-4px 0;border-radius:6px;background:%3;}"
             "QDialog QSpinBox::up-button,QDialog QDoubleSpinBox::up-button,QDialog QSpinBox::down-button,QDialog QDoubleSpinBox::down-button {width:16px;}"
