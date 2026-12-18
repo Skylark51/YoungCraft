@@ -1013,7 +1013,7 @@ void MainWindow::createToolBar() {
         const QColor customText(QSettings().value(QStringLiteral("ui/customTheme/text"),dark ? "#e8e8e8" : "#34404b").toString());
         const QString text=index==11 && customText.isValid() ? customText.name() : dark ? QStringLiteral("#e8e8e8") : QStringLiteral("#34404b"),field=t.surface;
         const QString border=index >= 7 ? t.border : QColor(t.ink).lighter(150).name();
-        setProperty("appPattern",QSettings().value(QStringLiteral("ui/patternTemplate"),-1).toInt());
+        setProperty("appPattern",QColor(t.paper).lightness()<128 ? -1 : QSettings().value(QStringLiteral("ui/patternTemplate"),-1).toInt());
         setProperty("appPatternPaper",QColor(t.paper));
         setProperty("appPatternInk",QColor(t.ink));
 
@@ -1101,6 +1101,12 @@ void MainWindow::createToolBar() {
             "QPushButton:focus,QToolButton:focus,QLineEdit:focus,QComboBox:focus {border:1px solid %3;}"
             "QPushButton:pressed,QToolButton:pressed {background:%4;}"
             "QDialog {background:%5;color:%6;}"
+            "QDialog QTabWidget QStackedWidget > QWidget,QDialog QScrollArea > QWidget > QWidget {background:%5;color:%6;}"
+            "QDialog QTabWidget QLabel {color:%6;background:transparent;}"
+            "QDialog QPushButton:disabled,QDialog QLabel:disabled {color:%3;}"
+            "QDialog QSlider::groove:horizontal {height:4px;background:%1;}"
+            "QDialog QSlider::handle:horizontal {width:12px;margin:-4px 0;border-radius:6px;background:%3;}"
+            "QDialog QSpinBox::up-button,QDialog QDoubleSpinBox::up-button,QDialog QSpinBox::down-button,QDialog QDoubleSpinBox::down-button {width:16px;}"
         ).arg(border).arg(2+density).arg(dark ? "#b8b8b8" : "#555555",t.ink,t.paper,text));
         QString family=QSettings().value("ui/fontFamily",QApplication::font().family()).toString();
         family.replace("\\","\\\\");family.replace("'","\\'");
@@ -1294,7 +1300,7 @@ void MainWindow::createToolBar() {
         applyPattern(action->isChecked() ? action->data().toInt() : -1);
     });
     applyTheme(QSettings().value(QStringLiteral("ui/theme"), 8).toInt());
-    applyPattern(QSettings().value(QStringLiteral("ui/patternTemplate"), -1).toInt());
+    if (property("appPattern").toInt() >= 0) applyPattern(property("appPattern").toInt());
     updatePanelActions();
 }
 
