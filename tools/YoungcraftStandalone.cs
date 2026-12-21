@@ -1,4 +1,4 @@
-// Built by create_standalone.ps1 using the Windows .NET Framework compiler.
+﻿// Built by create_standalone.ps1 using the Windows .NET Framework compiler.
 // No installer, download, elevation, PowerShell, or external ZIP is used at runtime.
 using System;
 using System.Collections.Generic;
@@ -275,6 +275,36 @@ internal static class YoungcraftStandalone
         using (Stream payload = Resource("YoungcraftStandalone.Payload"))
         {
             if (!EqualHash(HashStream(payload), payloadHash)) throw new InvalidDataException("Embedded ZIP SHA256 mismatch.");
+            payload.Position = 0;
+            if (payload.ReadByte() == 0x37)
+            {
+                payload.Position = 0;
+                string stage = Path.Combine(root, ".extracting-" + Guid.NewGuid().ToString("N"));
+                EnsureDirectory(stage);
+                string archive = stage + ".7z";
+                using (var file = new FileStream(archive, FileMode.CreateNew, FileAccess.ReadWrite,
+                                                FileShare.Read, 81920, FileOptions.SequentialScan))
+                {
+                    payload.CopyTo(file);
+                    file.Flush();
+                    try
+                    {
+                        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "tar.exe"),
+                            "-xf \"" + archive + "\" -C \"" + stage + "\"");
+                        start.UseShellExecute = false;
+                        start.CreateNoWindow = true;
+                        using (var unpack = Process.Start(start))
+                        {
+                            unpack.WaitForExit();
+                            if (unpack.ExitCode != 0) throw new InvalidDataException("Portable extraction failed.");
+                        }
+                    }
+                    finally { file.Close(); File.Delete(archive); }
+                }
+                VerifyCache(stage, HashBytes(manifestBytes), records, true);
+                Directory.Move(stage, cache);
+                return;
+            }
             payload.Position = 0;
             using (var zip = new ZipArchive(payload, ZipArchiveMode.Read, false))
             {

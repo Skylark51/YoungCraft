@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Source = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist'),
     [string]$Destination = (Join-Path $env:LOCALAPPDATA 'Programs/Youngcraft Portable')
@@ -48,6 +48,8 @@ foreach ($entry in $manifest.files) {
 }
 foreach ($entry in $manifest.files) {
     if ($preserve.ContainsKey([string]$entry.path)) { continue }
+    $target = Join-Path $Destination $entry.path
+    if ([IO.File]::Exists($target) -and (Get-FileHash -LiteralPath $target).Hash -eq $entry.sha256) { continue }
     Copy-Item -LiteralPath (Join-Path $Source $entry.path) -Destination (Join-Path $Destination $entry.path) -Force
 }
 Copy-Item -LiteralPath (Join-Path $Source 'package-manifest.json') -Destination (Join-Path $Destination 'package-manifest.json') -Force

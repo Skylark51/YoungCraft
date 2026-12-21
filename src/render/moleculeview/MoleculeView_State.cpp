@@ -144,7 +144,10 @@ void MoleculeView::setFrequencyMode(const FrequencyMode *mode) {
 
 void MoleculeView::setCoordinates(const QVector<QVector3D> &coordinates) {
     if (coordinates.size() != m_molecule.atoms.size()) return;
-    for (int i = 0; i < coordinates.size(); ++i) m_molecule.atoms[i].position = coordinates[i];
+    int first = 0;
+    while (first < coordinates.size() && m_molecule.atoms[first].position == coordinates[first]) ++first;
+    if (first == coordinates.size()) { update(); return; }
+    for (int i = first; i < coordinates.size(); ++i) m_molecule.atoms[i].position = coordinates[i];
     recalculateBounds();
     emit geometryChanged();
     update();

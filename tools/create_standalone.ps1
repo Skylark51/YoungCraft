@@ -1,4 +1,4 @@
-# Build one offline EXE from an already complete portable ZIP. Does not rebuild
+﻿# Build one offline EXE from an already complete portable ZIP. Does not rebuild
 # Youngcraft or modify the source portable package. Windows .NET Framework 4.5+
 # is the only launcher prerequisite; all application runtimes stay in the ZIP.
 [CmdletBinding()]
@@ -74,13 +74,33 @@ try {
             throw 'Portable manifest schema 1 with a root Youngcraft.exe is required.'
         }
     } finally { $archive.Dispose() }
-    [IO.File]::WriteAllText($hashPath, (Get-FileHash -LiteralPath $snapshot -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.Encoding]::ASCII)
+    $payload = $snapshot
+    if (([IO.Path]::GetFileName($OutputPath) -ieq 'YoungCraft.exe')) {
+        $root = Split-Path -Parent $PSScriptRoot
+        $payload = Join-Path $root 'Youngcraft-portable.7z'
+        $packer = 'C:\Program Files\Adobe\Acrobat DC\Acrobat\plug_ins\Preflight\UnpackTool\7za.exe'
+        if (!(Test-Path $packer)) { $packer = (Get-Command 7z.exe -ErrorAction Stop).Source }
+        if (!(Test-Path $payload) -or (Get-Item $PackageZip).LastWriteTimeUtc -gt (Get-Item $payload).LastWriteTimeUtc) {
+            $next = "$payload.pending"
+            if (Test-Path $next) { throw "File already exists: $next" }
+            Push-Location $root
+            try {
+                & $packer a -t7z -mx=9 -ms=on -m0=BCJ2 -m1=LZMA2:d=64m -m2=LZMA:d=4m -m3=LZMA:d=4m -mb0:1 -mb0s1:2 -mb0s2:3 $next './dist/*'
+                if ($LASTEXITCODE) { throw 'Compression failed' }
+                if (Test-Path $payload) { [IO.File]::Replace($next,$payload,[NullString]::Value) }
+                else { [IO.File]::Move($next,$payload) }
+            } finally { Pop-Location }
+        }
+        $embedded = & "$env:WINDIR\System32\tar.exe" -xOf $payload package-manifest.json
+        if ($LASTEXITCODE -or (($embedded -join "").Trim([char]0xfeff) -ne ([IO.File]::ReadAllText($manifest) -replace '[\r\n]',''))) { throw 'Archive manifest mismatch' }
+    }
+    [IO.File]::WriteAllText($hashPath, (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.Encoding]::ASCII)
     $arguments = @(
         '/nologo', '/target:winexe', '/platform:anycpu', '/optimize+',
         "/out:$temporaryExe", '/reference:System.Windows.Forms.dll',
         '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
         '/reference:System.Web.Extensions.dll',
-        "/resource:$snapshot,YoungcraftStandalone.Payload",
+        "/resource:$payload,YoungcraftStandalone.Payload",
         "/resource:$manifest,YoungcraftStandalone.Manifest",
         "/resource:$hashPath,YoungcraftStandalone.PayloadHash"
     )

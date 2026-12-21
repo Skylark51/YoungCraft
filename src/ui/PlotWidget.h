@@ -65,6 +65,11 @@ public:
     void setHighlightRule(bool enabled, double cutoff);
 
     explicit PlotWidget(QWidget *parent = nullptr);
+    void updateSeriesPoints(const QVector<QPointF> &points) {
+        m_series = points;
+        if (m_selectedPoint >= points.size()) m_selectedPoint = -1;
+        update();
+    }
     void setSeries(const QVector<QPointF> &series, const QString &xLabel = {}, const QString &yLabel = {});
     void setScanSeries(const QVector<QPointF> &series, const QString &xLabel, const QString &yLabel);
     int approximateTsPoint() const { return m_approximateTsPoint; }

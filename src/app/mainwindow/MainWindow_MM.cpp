@@ -53,6 +53,7 @@ void MainWindow::newDrawingDocument(const Molecule &initial) {
     const Molecule startingMolecule = initial;
     stopMMOptimization();
     saveDocumentState();
+    // 새 문서에 이전 파일의 프레임과 편집 상태가 남지 않도록 초기화
     m_data = {};
     m_currentFile.clear();
     m_currentFrame = -1;
@@ -85,9 +86,10 @@ void MainWindow::newDrawingDocument(const Molecule &initial) {
 
 void MainWindow::setDrawingMode(bool enabled) {
     if (enabled) ensureEditableDocument();
+    // 그리기 도구가 마우스 입력을 받도록 다른 편집 모드 해제
     if (enabled && m_geometryMode) toggleGeometryMode();
     if (enabled && m_bondEditMode) toggleBondEditMode();
-    if (enabled) { m_animation->stop(); stopMMOptimization(); setAtomDragMode(false); }
+    if (enabled) { m_animation->stop(); setAtomDragMode(false); }
     m_drawingMode = enabled;
     m_view->setDrawingMode(enabled);
     if (enabled) {
@@ -103,7 +105,7 @@ void MainWindow::setDrawingMode(bool enabled) {
 void MainWindow::setAtomDragMode(bool enabled) {
     if(enabled) ensureEditableDocument();
     if (enabled && m_drawingMode) setDrawingMode(false);
-    if (enabled) { m_animation->stop(); stopMMOptimization(); }
+    if (enabled) { m_animation->stop(); }
     m_dragAtoms = enabled;
     m_view->setAtomDragMode(enabled);
     if(enabled)m_view->setBondCentricMode(false);
@@ -113,12 +115,15 @@ void MainWindow::setAtomDragMode(bool enabled) {
 }
 
 void MainWindow::commitEditedMolecule(const Molecule &molecule, bool topologyChanged, bool adjustHydrogens) {
-    if (m_mmProcess) stopMMOptimization(QStringLiteral("구조 편집으로 MM 최적화를 중단했습니다."));
+    const auto liveRequest = m_mmProcess && m_mmState != MMState::Paused
+        ? QJsonDocument::fromJson(m_mmProcess->property("mmRequest").toByteArray()).object() : QJsonObject{};
     Molecule committed = molecule;
     ensureEditableDocument();
+    // 원자 위치만 바꿀 때는 자동 수소를 그대로 유지
     if (topologyChanged && adjustHydrogens && m_autoHButton && m_autoHButton->isChecked()) committed.reconcileAutoHydrogens();
     QString error;
     if (!MoleculeEditController::validate(committed, &error)) { setStatus(error); m_view->setEditedMolecule(m_data.molecule); return; }
+    // 변경 사항이 없으면 실행 취소 기록을 추가하지 않음
     bool same=committed.atoms.size()==m_data.molecule.atoms.size()&&committed.bonds.size()==m_data.molecule.bonds.size()&&committed.coordinationSites.size()==m_data.molecule.coordinationSites.size()&&committed.hapticContacts.size()==m_data.molecule.hapticContacts.size();
     if(same) for(int i=0;i<committed.atoms.size();++i){const auto&a=committed.atoms[i];const auto&b=m_data.molecule.atoms[i];if(a.position!=b.position||a.atomicNumber!=b.atomicNumber||a.formalCharge!=b.formalCharge||a.autoHydrogen!=b.autoHydrogen||a.colorOverride!=b.colorOverride||a.radiusScale!=b.radiusScale||a.optimizationFixed!=b.optimizationFixed||a.autoHydrogenLocked!=b.autoHydrogenLocked){same=false;break;}}
     if(same) for(int i=0;i<committed.bonds.size();++i){const auto&a=committed.bonds[i];const auto&b=m_data.molecule.bonds[i];if(a.first!=b.first||a.second!=b.second||a.order!=b.order||a.coordination!=b.coordination||a.style!=b.style||a.manual!=b.manual){same=false;break;}}
@@ -126,9 +131,11 @@ void MainWindow::commitEditedMolecule(const Molecule &molecule, bool topologyCha
     if(same && committed.charge==m_data.molecule.charge)return;
     m_undoMolecules.push_back(m_data.molecule);
     m_redoMolecules.clear();
+    // 원자 인덱스가 바뀔 수 있어 기존 선택 해제
     if(topologyChanged) { m_view->selection().clear(); m_view->setSelectedAtom(-1); clearGeometrySelection(); }
     m_data.molecule = committed;
     m_view->setEditedMolecule(committed);
+    // 원자나 결합이 바뀌면 이전 구조의 애니메이션 프레임 제거
     if (topologyChanged) {
         m_data.frames.clear();
         m_currentFrame = -1;
@@ -136,11 +143,20 @@ void MainWindow::commitEditedMolecule(const Molecule &molecule, bool topologyCha
     }
     m_analysis->setData(m_data);
     populateExplorer();
+    if (!liveRequest.isEmpty() && !m_data.molecule.atoms.isEmpty()) {
+        m_mmDisplayedIteration = 0;
+        stopMMOptimization();
+        if (liveRequest.value("constraints").toArray().isEmpty())
+            runMMOptimization(liveRequest.value("field").toString(), liveRequest.value("max_iterations").toInt(),
+                              liveRequest.value("preserve_bond_lengths").toBool(), {});
+        else setStatus(QStringLiteral("편집 후 제약 조건을 다시 지정하세요."));
+    } else if (m_mmProcess) stopMMOptimization();
 }
 
 void MainWindow::undoDrawingEdit() {
     if (m_undoMolecules.isEmpty()) { setStatus(QStringLiteral("실행 취소할 편집이 없습니다")); return; }
-    if (m_mmProcess) stopMMOptimization(QStringLiteral("구조 편집으로 MM 최적화를 중단했습니다."));
+    const auto liveRequest = m_mmProcess && m_mmState != MMState::Paused
+        ? QJsonDocument::fromJson(m_mmProcess->property("mmRequest").toByteArray()).object() : QJsonObject{};
     m_redoMolecules.push_back(m_data.molecule);
     m_data.molecule = m_undoMolecules.takeLast();
     m_view->selection().clear();
@@ -150,11 +166,20 @@ void MainWindow::undoDrawingEdit() {
     m_analysis->setData(m_data);
     populateExplorer();
     setStatus(QStringLiteral("구조 편집을 취소했습니다."));
+    if (!liveRequest.isEmpty() && !m_data.molecule.atoms.isEmpty()) {
+        m_mmDisplayedIteration = 0;
+        stopMMOptimization();
+        if (liveRequest.value("constraints").toArray().isEmpty())
+            runMMOptimization(liveRequest.value("field").toString(), liveRequest.value("max_iterations").toInt(),
+                              liveRequest.value("preserve_bond_lengths").toBool(), {});
+        else setStatus(QStringLiteral("편집 후 제약 조건을 다시 지정하세요."));
+    } else if (m_mmProcess) stopMMOptimization();
 }
 
 void MainWindow::redoDrawingEdit() {
     if (m_redoMolecules.isEmpty()) { setStatus(QStringLiteral("다시 실행할 편집이 없습니다")); return; }
-    if (m_mmProcess) stopMMOptimization(QStringLiteral("구조 편집으로 MM 최적화를 중단했습니다."));
+    const auto liveRequest = m_mmProcess && m_mmState != MMState::Paused
+        ? QJsonDocument::fromJson(m_mmProcess->property("mmRequest").toByteArray()).object() : QJsonObject{};
     m_undoMolecules.push_back(m_data.molecule);
     m_data.molecule = m_redoMolecules.takeLast();
     m_view->selection().clear();
@@ -163,11 +188,20 @@ void MainWindow::redoDrawingEdit() {
     m_analysis->setData(m_data);
     populateExplorer();
     setStatus(QStringLiteral("구조 편집을 다시 실행했습니다."));
+    if (!liveRequest.isEmpty() && !m_data.molecule.atoms.isEmpty()) {
+        m_mmDisplayedIteration = 0;
+        stopMMOptimization();
+        if (liveRequest.value("constraints").toArray().isEmpty())
+            runMMOptimization(liveRequest.value("field").toString(), liveRequest.value("max_iterations").toInt(),
+                              liveRequest.value("preserve_bond_lengths").toBool(), {});
+        else setStatus(QStringLiteral("편집 후 제약 조건을 다시 지정하세요."));
+    } else if (m_mmProcess) stopMMOptimization();
 }
 
 void MainWindow::addDrawnAtom(const QVector3D &position, int bondFrom) {
     Molecule edited = m_view->molecule();
     int newAtomIndex = edited.atoms.size();
+    // 자동 수소를 다시 배치한 뒤의 새 원자 인덱스를 미리 계산
     if (m_autoHButton && m_autoHButton->isChecked()) {
         newAtomIndex = 0;
         for (const Atom &existing : edited.atoms) if (!existing.autoHydrogen) ++newAtomIndex;
@@ -212,6 +246,7 @@ void MainWindow::startMMOptimization() {
     auto *hint=new QLabel(QStringLiteral("금속·배위 구조: Auto에서 GFN-FF 사용. 드래그로 선택 후 자물쇠 버튼으로 고정하세요."),panel);
     hint->setWordWrap(true);form->addRow(hint);
     auto *retainBonds=new QCheckBox(QStringLiteral("초기 결합 거리 유지"),panel);retainBonds->setObjectName("MMPreserveBonds");
+    // 금속이 있으면 초기 결합 거리 유지를 기본으로 설정
     bool hasMetal=false;for(const auto &atom:m_view->molecule().atoms)hasMetal|=isMetal(atom.atomicNumber);
     retainBonds->setChecked(hasMetal);form->addRow(retainBonds);
     const QPointer<MoleculeView> source=m_view;
@@ -224,12 +259,14 @@ void MainWindow::startMMOptimization() {
     makeSidebarIconButton(run,QStyle::SP_MediaPlay);
     auto *runRow=new QHBoxLayout;runRow->addStretch();runRow->addWidget(run);form->addRow(runRow);
     connect(run,&QPushButton::clicked,panel,[this,source,snapshot,field,steps,retainBonds,constraints]{
+        // 패널을 열 때 지정한 제약 조건이 다른 구조에 적용되지 않도록 확인
         if(!source || source!=m_view){setStatus(QStringLiteral("현재 molecule에서 MM 패널을 다시 여세요."));return;}
         const auto &current=source->molecule();
         const bool changed=!sameOptimizationInput(current,snapshot);
-        if(changed){setStatus(QStringLiteral("구조가 변경되었습니다. MM 패널을 다시 열어 설정하세요."));return;}
+        if(changed && !source->molecule().atoms.size()) return;
         QVector<GeometryConstraint> entries;QString error;
         if(!constraints->read(entries,&error)){setStatus(error,8000);return;}
+        if (changed && !entries.isEmpty()) { setStatus(QStringLiteral("제약 조건을 다시 지정하세요.")); return; }
         runMMOptimization(field->currentText(),steps->value(),retainBonds->isChecked(),entries);
     });
     const int tab=m_structureTabs->addTab(scroll,style()->standardIcon(QStyle::SP_BrowserReload),{});
@@ -240,6 +277,7 @@ void MainWindow::startMMOptimization() {
 void MainWindow::runMMOptimization(const QString &field, int steps, bool retainBonds, const QVector<GeometryConstraint> &entries) {
     if(auto *xtb=findChild<XtbDialog *>();xtb && xtb->calculationActive()){setStatus(QStringLiteral("진행 중인 QM 계산을 먼저 중단하세요."));return;}
     bool hasMetal=false;for(const auto &atom:m_view->molecule().atoms)hasMetal|=isMetal(atom.atomicNumber);
+    // Auto에서 금속이 포함된 구조는 xTB의 GFN-FF로 최적화
     if(field=="GFN-FF" || (field=="Auto" && hasMetal)){
         startXtbCalculation(0,true,entries,steps);
         if(auto *xtb=findChild<XtbDialog *>())xtb->setBondRetention(retainBonds);
@@ -281,8 +319,8 @@ void MainWindow::runMMOptimization(const QString &field, int steps, bool retainB
     QString placementError;if(!prepareFixedDistances(molecule,entries,&placementError)){QMessageBox::warning(this,QStringLiteral("거리 배치"),placementError);return;}
     m_mmDisplayedIteration = 0;
     m_mmFinalMessage.clear();
-    if (m_drawingMode) setDrawingMode(false);
-    if (m_dragAtoms) setAtomDragMode(false);
+
+
     m_animation->stop();
     m_view->setFrequencyMode(nullptr);
     m_workspace->setCurrentWidget(m_moleculeWorkspace);
@@ -295,12 +333,13 @@ void MainWindow::runMMOptimization(const QString &field, int steps, bool retainB
     m_mmDeferredFallback.clear();
     m_mmStderr.clear();
     m_mmSeries.clear();
+    // 원래 구조로 되돌릴 수 있도록 최적화 전 좌표 보관
     m_mmOriginalCoords.clear();
     for (const Atom &atom : m_view->molecule().atoms) {
         m_mmOriginalCoords.push_back(atom.position);
     }
     m_mmPlot->setSeries({}, QStringLiteral("Optimization step"), QStringLiteral("Energy (kcal mol⁻¹)"));
-    m_mmProgress->setRange(0, m_mmMaximum);
+    m_mmProgress->setRange(0, 0);
     m_mmProgress->setValue(0);
     m_mmPauseButton->setEnabled(true);
     setSidebarButtonIcon(m_mmPauseButton, QStyle::SP_MediaPause, QStringLiteral("일시정지"));
@@ -314,8 +353,10 @@ void MainWindow::runMMOptimization(const QString &field, int steps, bool retainB
     input.insert(QStringLiteral("preserve_bond_lengths"),retainBonds);
     input.insert(QStringLiteral("field"), field);
     input.insert(QStringLiteral("charge"), molecule.charge);
+    input.insert(QStringLiteral("continuous"), true);
     input.insert(QStringLiteral("max_iterations"), m_mmMaximum);
-    input.insert(QStringLiteral("chunk"), 8);
+    // 한 번에 최대 2단계씩 계산하도록 요청
+    input.insert(QStringLiteral("chunk"), 2);
     QJsonArray atoms;
     for (const Atom &atom : molecule.atoms) {
         QJsonObject item;
@@ -333,6 +374,25 @@ void MainWindow::runMMOptimization(const QString &field, int steps, bool retainB
 
     auto *process = new QProcess(this);
     m_mmProcess = process;
+    // 한 프레임 사이에 받은 좌표 중 마지막 결과만 표시
+    auto *frames = new QTimer(process);
+    frames->setTimerType(Qt::PreciseTimer);
+    connect(frames, &QTimer::timeout, this, [this, process] {
+        if (process != m_mmProcess || !process->property("framePending").toBool()) return;
+        process->setProperty("framePending", false);
+        m_view->setCoordinates(process->property("latestCoords").value<QVector<QVector3D>>());
+        m_data.molecule = m_view->molecule();
+        m_mmDisplayedIteration = m_mmStep;
+    });
+    frames->start(16);
+    auto *plot = new QTimer(process);
+    connect(plot, &QTimer::timeout, this, [this, process] {
+        if (process != m_mmProcess || !process->property("plotPending").toBool()) return;
+        process->setProperty("plotPending", false);
+        m_mmPlot->updateSeriesPoints(m_mmSeries);
+        if (m_analysis->coordinateViewActive()) m_analysis->setCoordinateMolecule(m_data.molecule);
+    });
+    plot->start(100);
     process->setProperty("mmRequest",request);
     process->setProcessChannelMode(QProcess::SeparateChannels);
 #ifdef Q_OS_WIN
@@ -340,6 +400,7 @@ void MainWindow::runMMOptimization(const QString &field, int steps, bool retainB
         args->flags |= CREATE_NO_WINDOW;
     });
 #endif
+    // 이전 프로세스에서 늦게 도착한 신호는 무시
     connect(process, &QProcess::started, this, [this, process, request] {
         if (process == m_mmProcess) process->write(request);
     });
@@ -371,6 +432,7 @@ void MainWindow::handleMMOutput() {
     if (m_mmOutput.size() > 4 * 1024 * 1024) {
         failMMOptimization(QStringLiteral("MM worker 응답이 너무 큽니다.")); return;
     }
+    // 줄바꿈까지 받은 JSON만 읽고 나머지는 다음 수신 때 처리
     qsizetype end;
     while (m_mmProcess && (end = m_mmOutput.indexOf('\n')) >= 0) {
         const QByteArray line = m_mmOutput.left(end);
@@ -389,6 +451,7 @@ void MainWindow::handleMMOutput() {
                 m_mmDeferredFallback = line + '\n';
                 return;
             }
+            // GFN-FF로 전환할 때 최초 요청에서 제약 조건 복원
             const auto request=QJsonDocument::fromJson(m_mmProcess->property("mmRequest").toByteArray()).object();
             QVector<GeometryConstraint> entries;
             for(const auto &value:request.value("constraints").toArray()) {
@@ -440,7 +503,8 @@ void MainWindow::handleMMOutput() {
         }
         const QJsonValue deltaValue = result.value(QStringLiteral("delta_energy"));
         const QJsonArray positions = result.value(QStringLiteral("positions")).toArray();
-        if (field != m_mmField || iteration <= m_mmStep || iteration > m_mmMaximum ||
+        // 계산 방법이 바뀌거나 단계가 역행한 결과는 거부
+        if (field != m_mmField || iteration <= m_mmStep ||
             !deltaValue.isDouble() || !std::isfinite(deltaValue.toDouble()) ||
             !result.value(QStringLiteral("converged")).isBool() ||
             positions.size() != m_view->molecule().atoms.size()) {
@@ -459,23 +523,27 @@ void MainWindow::handleMMOutput() {
         m_mmStepPending = false;
         m_mmStep = iteration;
         m_mmProgress->setValue(iteration);
-        // Commit every real worker geometry; display FPS cannot gate calculation.
-        m_view->setCoordinates(coordinates);
-        m_data.molecule = m_view->molecule();
-        m_mmDisplayedIteration = iteration;
-        if (m_analysis->coordinateViewActive()) m_analysis->setCoordinateMolecule(m_data.molecule);
+        m_mmProcess->setProperty("latestCoords", QVariant::fromValue(coordinates));
+        m_mmProcess->setProperty("framePending", true);
+        m_view->setProperty("mmMoving", !result.value("converged").toBool());
+        if (m_mmSeries.size() >= 2000) m_mmSeries.removeFirst();
         m_mmSeries.push_back(QPointF(iteration, energyValue.toDouble()));
-        m_mmPlot->setSeries(m_mmSeries, QStringLiteral("Optimization step"), QStringLiteral("Energy (kcal mol⁻¹)"));
+        m_mmProcess->setProperty("plotPending", true);
         const QString iterationText = result.value(QStringLiteral("iteration_exact")).toBool(true)
             ? QString::number(iteration) : QStringLiteral("≤%1").arg(iteration);
         m_mmLabel->setText(QStringLiteral("%1 · %2/%3 · E %4 kcal/mol · ΔE %5 · RMS ∇ %6 · Max ∇ %7 · %8")
-            .arg(field).arg(iterationText).arg(m_mmMaximum).arg(energyValue.toDouble(), 0, 'f', 5)
+            .arg(field).arg(iterationText).arg(QStringLiteral("∞")).arg(energyValue.toDouble(), 0, 'f', 5)
             .arg(deltaValue.toDouble(), 0, 'f', 5).arg(rmsValue.toDouble(), 0, 'f', 4)
             .arg(maxValue.toDouble(), 0, 'f', 4)
             .arg(type == QStringLiteral("done") ?
                  (result.value(QStringLiteral("converged")).toBool() ? QStringLiteral("수렴") : QStringLiteral("최대 단계"))
                  : QStringLiteral("진행 중")));
-        if (result.value(QStringLiteral("converged")).toBool() || iteration >= m_mmMaximum) {
+        if (result.value("converged").toBool() && type == "step") {
+            m_mmLabel->setText(m_mmLabel->text().replace(QStringLiteral("진행 중"), QStringLiteral("수렴 · 자동 최적화 중")));
+            QTimer::singleShot(50, m_mmProcess, [this] { scheduleMMStep(); });
+            return;
+        }
+        if (type == "done") {
             m_mmFinalMessage = result.value(QStringLiteral("converged")).toBool()
                 ? QStringLiteral("MM 최적화 수렴: %1단계").arg(iteration)
                 : QStringLiteral("MM 최대 단계 %1에 도달했습니다.").arg(iteration);
@@ -483,18 +551,19 @@ void MainWindow::handleMMOutput() {
             stopMMOptimization(m_mmFinalMessage);
             return;
         }
-        if (type == QStringLiteral("done")) {
-            failMMOptimization(QStringLiteral("MM worker가 수렴/iteration limit 없이 done을 보냈습니다.")); return;
-        }
+
+
+
         scheduleMMStep();
     }
 }
 
 void MainWindow::scheduleMMStep() {
-    if (!m_mmProcess || m_mmState != MMState::Running || m_mmStepPending || m_mmStep >= m_mmMaximum) return;
+    // 이전 요청의 응답을 기다리는 동안 중복 요청 방지
+    if (!m_mmProcess || m_mmState != MMState::Running || m_mmStepPending) return;
     m_mmStepPending = true;
     QProcess *process = m_mmProcess;
-    QTimer::singleShot(20, this, [this, process] {
+    QTimer::singleShot(4, Qt::PreciseTimer, this, [this, process] {
         if (process != m_mmProcess) return;
         if (m_mmState != MMState::Running) { m_mmStepPending = false; return; }
         if (process->write("chunk\n") < 0) failMMOptimization(QStringLiteral("MM worker 명령 전송 실패"));
@@ -510,6 +579,15 @@ void MainWindow::stopMMOptimization(const QString &message) {
     if (!m_mmProcess) return;
     if (m_mmState != MMState::Finished && m_mmState != MMState::Failed) m_mmState = MMState::Stopping;
     QProcess *process = m_mmProcess;
+    m_view->setProperty("mmMoving", false);
+    if (process->property("framePending").toBool() && m_mmStep > 0 &&
+        (m_mmDisplayedIteration > 0 || !message.isEmpty() || m_mmState == MMState::Finished)) {
+        m_view->setCoordinates(process->property("latestCoords").value<QVector<QVector3D>>());
+        m_data.molecule = m_view->molecule();
+        m_mmDisplayedIteration = m_mmStep;
+    }
+    m_view->update();
+    m_mmPlot->updateSeriesPoints(m_mmSeries);
     m_mmProcess = nullptr;
     m_mmStepPending = false;
     m_mmDeferredFallback.clear();
@@ -523,6 +601,7 @@ void MainWindow::stopMMOptimization(const QString &message) {
     if (process->state() == QProcess::NotRunning && m_mmState == MMState::Stopping) m_mmState = MMState::Finished;
     m_mmPauseButton->setEnabled(false);
     setSidebarButtonIcon(m_mmStopButton, QStyle::SP_DialogCloseButton, QStringLiteral("닫기"));
+    // 중간에 멈춰도 마지막으로 표시한 구조를 프레임으로 저장
     if (m_mmDisplayedIteration > 0) {
         Frame frame;
         frame.metrics.step = m_mmDisplayedIteration;
