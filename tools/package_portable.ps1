@@ -8,6 +8,7 @@ param(
     [string]$Python = 'python',
     [string]$MmRuntimeDir = '',
     [string]$ApplicationPath = '',
+    [switch]$DesktopUpdate,
     [switch]$ReuseMmRuntime,
     [switch]$InitializeCiPackageDirectories
 )
@@ -97,7 +98,11 @@ function Copy-YoungcraftRuntimeTree([string]$SourceRoot, [string]$TargetRoot) {
     }
     foreach ($file in Get-ChildItem -LiteralPath $SourceRoot -Recurse -File) {
         $relative = $file.FullName.Substring($SourceRoot.TrimEnd('\').Length + 1)
-        Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $TargetRoot $relative) -Force
+        $target = Join-Path $TargetRoot $relative
+        if ($DesktopUpdate -and [IO.File]::Exists($target) -and
+            [IO.File]::GetLastWriteTimeUtc($target) -eq $file.LastWriteTimeUtc -and
+            ([IO.FileInfo]::new($target)).Length -eq $file.Length) { continue }
+        Copy-Item -LiteralPath $file.FullName -Destination $target -Force
     }
 }
 try {
@@ -161,7 +166,18 @@ try {
     $packageInfo | ConvertTo-Json -Depth 5 |
         Set-Content -LiteralPath (Join-Path $stage 'package-manifest.json') -Encoding UTF8
 
-    Compress-Archive -Path (Join-Path $actualDist '*') -DestinationPath $ZipPath -CompressionLevel Optimal -Force
+    if ($DesktopUpdate) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $pending = "$ZipPath.pending"
+        if ([IO.File]::Exists($pending)) { throw "Pending archive exists: $pending" }
+        try {
+            [IO.Compression.ZipFile]::CreateFromDirectory($actualDist,$pending,[IO.Compression.CompressionLevel]::Fastest,$false)
+            if ([IO.File]::Exists($ZipPath)) { [IO.File]::Replace($pending,$ZipPath,[NullString]::Value) }
+            else { [IO.File]::Move($pending,$ZipPath) }
+        } finally { if ([IO.File]::Exists($pending)) { [IO.File]::Delete($pending) } }
+    } else {
+        Compress-Archive -Path (Join-Path $actualDist '*') -DestinationPath $ZipPath -CompressionLevel Optimal -Force
+    }
 } finally {
     # The existing distribution directory remains in place.
 }
@@ -172,4 +188,5 @@ Write-Host "portable 완료: $actualDist"
 Write-Host "MM worker: $worker"
 Write-Host "xTB runtime: $(Join-Path $actualDist 'xtb_runtime/xtb.exe')"
 Write-Host "ZIP: $ZipPath"
+if ($DesktopUpdate) { return }
 & (Join-Path $PSScriptRoot 'create_standalone.ps1') -PackageZip $ZipPath -OutputPath $StandalonePath -BuildDirectory $BuildDir
