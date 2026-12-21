@@ -1,4 +1,4 @@
-# Build one offline EXE from an already complete portable ZIP. Does not rebuild
+﻿# Build one offline EXE from an already complete portable ZIP. Does not rebuild
 # Youngcraft or modify the source portable package. Windows .NET Framework 4.5+
 # is the only launcher prerequisite; all application runtimes stay in the ZIP.
 [CmdletBinding()]
@@ -74,13 +74,50 @@ try {
             throw 'Portable manifest schema 1 with a root Youngcraft.exe is required.'
         }
     } finally { $archive.Dispose() }
-    [IO.File]::WriteAllText($hashPath, (Get-FileHash -LiteralPath $snapshot -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.Encoding]::ASCII)
+    $payload = $snapshot
+    if (([IO.Path]::GetFileName($OutputPath) -ieq 'YoungCraft.exe')) {
+        $root = Split-Path -Parent $PSScriptRoot
+        $payload = Join-Path $root 'Youngcraft-portable.7z'
+        if (!(Test-Path $payload) -or (Get-Item $PackageZip).LastWriteTimeUtc -gt (Get-Item $payload).LastWriteTimeUtc) {
+            $packer = 'C:\Program Files\Adobe\Acrobat DC\Acrobat\plug_ins\Preflight\UnpackTool\7za.exe'
+            if (!(Test-Path $packer)) { $packer = (Get-Command 7z.exe -ErrorAction Stop).Source }
+            $next = "$payload.pending"
+            if (Test-Path $next) { throw "File already exists: $next" }
+            Push-Location $root
+            try {
+                $compressionExit = Invoke-YoungcraftNative -FilePath $packer -Arguments @('a', '-t7z', '-mx=9', '-ms=on', '-m0=BCJ2', '-m1=LZMA2:d=64m', '-m2=LZMA:d=4m', '-m3=LZMA:d=4m', '-mb0:1', '-mb0s1:2', '-mb0s2:3', $next, './dist/*')
+                if ($compressionExit -ne 0) { throw 'Compression failed' }
+                if (Test-Path $payload) { [IO.File]::Replace($next,$payload,[NullString]::Value) }
+                else { [IO.File]::Move($next,$payload) }
+            } finally { Pop-Location }
+        }
+        $tarInfo = [Diagnostics.ProcessStartInfo]::new()
+        $tarInfo.FileName = Join-Path $env:WINDIR 'System32/tar.exe'
+        $tarInfo.Arguments = '-xOf "' + $payload + '" package-manifest.json'
+        $tarInfo.UseShellExecute = $false
+        $tarInfo.CreateNoWindow = $true
+        $tarInfo.RedirectStandardOutput = $true
+        $tarInfo.RedirectStandardError = $true
+        $tar = [Diagnostics.Process]::Start($tarInfo)
+        $sha256 = [Security.Cryptography.SHA256]::Create()
+        try {
+            $tarError = $tar.StandardError.ReadToEndAsync()
+            $embeddedHash = [BitConverter]::ToString($sha256.ComputeHash($tar.StandardOutput.BaseStream)).Replace('-', '')
+            $tar.WaitForExit()
+            if ($tar.ExitCode -ne 0) { throw ('Archive manifest read failed: ' + $tarError.Result) }
+            if ($embeddedHash -ne (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash) { throw 'Archive manifest mismatch' }
+        } finally {
+            $sha256.Dispose()
+            $tar.Dispose()
+        }
+    }
+    [IO.File]::WriteAllText($hashPath, (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.Encoding]::ASCII)
     $arguments = @(
         '/nologo', '/target:winexe', '/platform:anycpu', '/optimize+',
         "/out:$temporaryExe", '/reference:System.Windows.Forms.dll',
         '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
         '/reference:System.Web.Extensions.dll',
-        "/resource:$snapshot,YoungcraftStandalone.Payload",
+        "/resource:$payload,YoungcraftStandalone.Payload",
         "/resource:$manifest,YoungcraftStandalone.Manifest",
         "/resource:$hashPath,YoungcraftStandalone.PayloadHash"
     )
