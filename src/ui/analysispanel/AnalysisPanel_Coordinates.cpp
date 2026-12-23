@@ -17,6 +17,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QPlainTextEdit>
+#include <QTextBlock>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSplitter>
@@ -86,9 +87,27 @@ QWidget *AnalysisPanel::makeCoordinateTab() {
     auto *render=new QPushButton(QStringLiteral("붙여넣은 XYZ 렌더링 (새 탭)"));
     makeSidebarIconButton(render, QStyle::SP_ArrowForward);render->setObjectName("RenderPastedXYZ");layout->insertWidget(2,render);
     auto *message=new QLabel;message->setObjectName("CoordinatePasteStatus");message->setWordWrap(true);layout->insertWidget(3,message);
+    connect(input,&QPlainTextEdit::textChanged,input,[input,message]{
+        input->setExtraSelections({});
+        message->clear();
+    });
     connect(render,&QPushButton::clicked,this,[this,input,message]{
         const auto parsed=XYZParser::parseText(input->toPlainText());
-        if(!parsed.success){message->setText(parsed.error);return;}
+        if(!parsed.success){
+            message->setText(parsed.error);
+            const int row = parsed.error.section(QStringLiteral("행:"),0,0).toInt();
+            if (row > 0) {
+                QTextEdit::ExtraSelection error;
+                error.cursor = QTextCursor(input->document()->findBlockByNumber(row-1));
+                error.format.setBackground(QColor(210,45,45,75));
+                error.format.setProperty(QTextFormat::FullWidthSelection,true);
+                input->setExtraSelections({error});
+                input->setTextCursor(error.cursor);
+                input->setFocus();
+                input->centerCursor();
+            }
+            return;
+        }
         QString xyz=QStringLiteral("%1\n%2\n").arg(parsed.data.molecule.atoms.size()).arg(parsed.data.molecule.title);
         for(const auto &a:parsed.data.molecule.atoms)xyz+=QStringLiteral("%1 %2 %3 %4\n").arg(a.element).arg(a.position.x(),0,'g',9).arg(a.position.y(),0,'g',9).arg(a.position.z(),0,'g',9);
         message->setText(QStringLiteral("XYZ 확인 완료 · %1개 원자").arg(parsed.data.molecule.atoms.size()));
