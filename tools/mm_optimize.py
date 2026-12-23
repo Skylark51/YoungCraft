@@ -148,7 +148,7 @@ def main():
         field.Initialize()
 
         maximum = max(1, min(100000, int(initial.get("max_iterations", 500))))
-        chunk_size = max(1, min(40, int(initial.get("chunk", 8))))
+        chunk_size = max(1, min(40, int(initial.get("chunk", 2 if initial.get("continuous") else 8))))
         step = 0
         previous = field.CalcEnergy()
         send({"type": "ready", "field": chosen, "iteration": 0,
@@ -156,7 +156,7 @@ def main():
         for command in sys.stdin:
             if command.strip() != "chunk":
                 raise ValueError(f"알 수 없는 명령: {command.strip()}")
-            iterations = min(chunk_size, maximum - step)
+            iterations = chunk_size if initial.get("continuous", False) else min(chunk_size, maximum - step)
             # One persistent ForceField object, one minimizer call per chunk.
             # This RDKit build has no usable Snapshot Python binding.
             converged = field.Minimize(maxIts=iterations, forceTol=1e-4,
@@ -166,7 +166,7 @@ def main():
             positions = [list(values[3 * i:3 * i + 3]) for i in range(len(atoms))]
             current = metrics(field, molecule.GetNumAtoms(), previous)
             previous = current["energy"]
-            finished = converged or step >= maximum
+            finished = (converged or step >= maximum) and not initial.get("continuous", False)
             send({"type": "done" if finished else "step", "field": chosen,
                   "iteration": step, "positions": positions, "converged": converged,
                   "iteration_exact": not converged,

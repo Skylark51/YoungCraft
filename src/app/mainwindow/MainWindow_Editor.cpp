@@ -81,7 +81,7 @@ void MainWindow::setupEditorControls(QGridLayout *tools) {
     auto *layout = qobject_cast<QVBoxLayout *>(m_drawBar->layout());
     const auto sizeButton = [](QPushButton *button) {
         button->setMinimumWidth(0);
-        button->setFixedHeight(sidebarButtonSize);
+        button->setFixedHeight(sidebarButtonSize + 6);
         button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         button->setAccessibleName(button->text());
     };
@@ -119,22 +119,22 @@ void MainWindow::setupEditorControls(QGridLayout *tools) {
     m_view->setChainDrawing(true);
     chain->setToolTip(QStringLiteral("클릭으로 사슬 연장 / 기존 원자 연결로 고리 닫기 / Alt: 자유 배치"));
     sizeButton(chain);
-    tools->addWidget(chain, 0, 0, 1, 2);
+    tools->addWidget(chain, 2, 0, 1, 2);
     connect(chain, &QPushButton::toggled, m_view, &MoleculeView::setChainDrawing);
     auto *newChain = new QPushButton(QStringLiteral("사슬 종료"), m_drawBar);
     newChain->setObjectName(QStringLiteral("EndDrawingChainButton"));
     newChain->setToolTip(QStringLiteral("현재 사슬을 끝내고 새 위치에서 그리기 (Esc)"));
     sizeButton(newChain);
-    tools->addWidget(newChain, 2, 0);
+    tools->addWidget(newChain, 3, 0);
     connect(newChain, &QPushButton::clicked, m_view, &MoleculeView::endDrawingChain);
     auto *charge = new QSpinBox(m_drawBar);
     charge->setObjectName(QStringLiteral("DrawFormalCharge"));
     charge->setRange(-4, 4);
     charge->setPrefix(QStringLiteral("전하: "));
     charge->setAccessibleName(QStringLiteral("원자 형식 전하"));
-    charge->setFixedHeight(sidebarButtonSize);
+    charge->setFixedHeight(sidebarButtonSize + 6);
     charge->setMinimumWidth(0);
-    tools->addWidget(charge, 2, 1);
+    tools->addWidget(charge, 3, 1);
 
     auto *recentRow = new QHBoxLayout;
     recentRow->setSpacing(4);
@@ -207,7 +207,7 @@ void MainWindow::setupEditorControls(QGridLayout *tools) {
         arm->setChecked(view->drawingArmed());
         erase->setChecked(view->drawingEraseMode());
         chain->setText(chain->isChecked() ? QStringLiteral("연속 그리기 켜짐") : QStringLiteral("연속 그리기 꺼짐"));
-        autoH->setText(autoH->isChecked() ? QStringLiteral("자동 수소 켜짐") : QStringLiteral("자동 수소 꺼짐"));
+        autoH->setText(QStringLiteral("부족한 수소 자동 추가"));
         chain->setAccessibleName(chain->text());
         autoH->setAccessibleName(autoH->text());
         if (view->drawingEraseMode())

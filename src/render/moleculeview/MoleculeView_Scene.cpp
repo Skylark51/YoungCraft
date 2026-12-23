@@ -80,7 +80,8 @@ void MoleculeView::paintGL() {
     };
     const QVector3D keyLight = light(m_style.lightDirection, QVector3D(-1, 1, 2));
     const QVector3D fillLight = light(m_style.secondLightDirection, QVector3D(1, 0, 1));
-    if (m_style.shadows && m_shadowReady) renderShadowMap(keyLight);
+    const bool fastMM = property("mmMoving").toBool() && !m_transparentCapture && !m_viewportOnlyCapture && m_captureSize.isEmpty();
+    if (!fastMM && m_style.shadows && m_shadowReady) renderShadowMap(keyLight);
     m_supersamplingActive = beginSupersampling();
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
@@ -137,7 +138,7 @@ void MoleculeView::paintGL() {
     m_program->setUniformValue("uBackground", background.redF(), background.greenF(), background.blueF());
     const QVector3D cameraPosition = m_target + m_rotation.conjugated().rotatedVector(QVector3D(0, 0, m_distance));
     m_program->setUniformValue("uCameraPosition", cameraPosition);
-    m_program->setUniformValue("uShadows", m_style.shadows && m_shadowReady);
+    m_program->setUniformValue("uShadows", !fastMM && m_style.shadows && m_shadowReady);
     m_program->setUniformValue("uShadowStrength", m_style.shadowStrength);
     const float shadowExtent = qMax(2.0f, m_radius * 1.5f);
     // A small world-space penumbra softens shadows without changing atom colors.
@@ -248,6 +249,7 @@ bool MoleculeView::beginSupersampling() {
     const QSize native = renderPixelSize();
     glBindFramebuffer(GL_FRAMEBUFFER, renderTargetFramebuffer());
     glViewport(0, 0, native.width(), native.height());
+    if (property("mmMoving").toBool() && !m_transparentCapture && !m_viewportOnlyCapture && m_captureSize.isEmpty()) return false;
     if (!m_style.antiAliasing || m_molecule.atoms.isEmpty()) {
         m_supersampleFbo.reset();
         return false;
