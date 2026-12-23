@@ -328,6 +328,7 @@ void MainWindow::runMMOptimization(const QString &field, int steps, bool retainB
     m_mmStep = 0;
     m_mmField.clear();
     m_mmState = MMState::Starting;
+    m_mmBar->findChild<QLabel *>("MMStateLabel")->setText(tr("초기화 중"));
     m_mmStepPending = false;
     m_mmOutput.clear();
     m_mmDeferredFallback.clear();
@@ -538,7 +539,11 @@ void MainWindow::handleMMOutput() {
             .arg(type == QStringLiteral("done") ?
                  (result.value(QStringLiteral("converged")).toBool() ? QStringLiteral("수렴") : QStringLiteral("최대 단계"))
                  : QStringLiteral("진행 중")));
-        if (result.value("converged").toBool() && type == "step") {
+        const bool converged = result.value("converged").toBool();
+        const QString stateText = m_mmState == MMState::Paused ? tr("Ⅱ 일시정지")
+            : converged ? tr("✓ 수렴") : type == "done" ? tr("완료") : tr("▶ 진행 중");
+        m_mmBar->findChild<QLabel *>("MMStateLabel")->setText(stateText);
+        if (converged && type == "step") {
             m_mmLabel->setText(m_mmLabel->text().replace(QStringLiteral("진행 중"), QStringLiteral("수렴 · 자동 최적화 중")));
             QTimer::singleShot(50, m_mmProcess, [this] { scheduleMMStep(); });
             return;
@@ -572,6 +577,7 @@ void MainWindow::scheduleMMStep() {
 
 void MainWindow::failMMOptimization(const QString &message) {
     m_mmState = MMState::Failed;
+    m_mmBar->findChild<QLabel *>("MMStateLabel")->setText(tr("오류"));
     stopMMOptimization(message);
 }
 
@@ -579,6 +585,8 @@ void MainWindow::stopMMOptimization(const QString &message) {
     if (!m_mmProcess) return;
     if (m_mmState != MMState::Finished && m_mmState != MMState::Failed) m_mmState = MMState::Stopping;
     QProcess *process = m_mmProcess;
+    if (m_mmState == MMState::Stopping)
+        m_mmBar->findChild<QLabel *>("MMStateLabel")->setText(tr("중단됨"));
     m_view->setProperty("mmMoving", false);
     if (process->property("framePending").toBool() && m_mmStep > 0 &&
         (m_mmDisplayedIteration > 0 || !message.isEmpty() || m_mmState == MMState::Finished)) {

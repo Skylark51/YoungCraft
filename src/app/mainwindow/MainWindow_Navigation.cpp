@@ -102,8 +102,18 @@ void MainWindow::showFrame(int index) {
     m_view->setFrequencyMode(nullptr);
     updateAtomVisibility();
     m_analysis->setCurrentFrame(index);
+    m_analysis->setCoordinateMolecule(m_view->molecule());
+    m_currentFrequency = -1;
+    auto *root = m_explorer->topLevelItem(0);
+    if (root && root->childCount() && root->child(0)->child(index)) {
+        QSignalBlocker blocker(m_explorer);
+        m_explorer->setCurrentItem(root->child(0)->child(index));
+    }
     if(m_outputDock->isVisible())updateOutputSource("frame_geometry",index);
-    setStatus(QStringLiteral("프레임 %1 표시").arg(index + 1));
+    const double energy = m_data.frames[index].metrics.energyHartree;
+    QString summary = tr("프레임 %1 / %2").arg(index + 1).arg(m_data.frames.size());
+    if (std::isfinite(energy)) summary += tr(" · 에너지 %1 Eh").arg(energy, 0, 'f', 8);
+    setStatus(summary);
 }
 
 void MainWindow::showFrequency(int index) {
@@ -111,6 +121,14 @@ void MainWindow::showFrequency(int index) {
     m_animation->stop();
     m_workspace->setCurrentWidget(m_moleculeWorkspace);
     m_currentFrequency = index;
+    const auto *root = m_explorer->topLevelItem(0);
+    if (root && root->childCount() > 1) {
+        auto *frequencies = root->child(1);
+        if (auto *item = frequencies->child(index)) {
+            QSignalBlocker blocker(m_explorer);
+            m_explorer->setCurrentItem(item);
+        }
+    }
     m_view->setAnalysisFrame(m_data.frames.isEmpty() ? nullptr : &m_data.frames.last());
     updateAtomVisibility();
     if(m_outputDock->isVisible())updateOutputSource("frequency_modes",index);
@@ -123,6 +141,7 @@ void MainWindow::showFrequency(int index) {
     if (!hasMotion) {
         m_view->setCoordinates(base);
         m_view->setFrequencyMode(&mode);
+        m_analysis->setCoordinateMolecule(m_view->molecule());
         m_analysis->setCurrentFrequency(index);
         setStatus(QStringLiteral("선택한 진동 모드에 변위 벡터가 없습니다."));
         return;
@@ -145,7 +164,7 @@ void MainWindow::showFrequency(int index) {
     m_view->setCoordinates(firstCoordinates);
     m_view->rebuildBonds(m_style.recountCutoffScale, m_style.recountHydrogen, m_style.recountMetalCoordination);
     m_analysis->setCurrentFrequency(index);
-    if (m_analysis->coordinateViewActive()) m_analysis->setCoordinateMolecule(m_view->molecule());
+    m_analysis->setCoordinateMolecule(m_view->molecule());
     m_animation->startFrequency();
     setStatus(QStringLiteral("진동 모드 %1: %2 cm⁻¹").arg(mode.number).arg(mode.wavenumber));
 }

@@ -75,12 +75,17 @@ try {
         }
     } finally { $archive.Dispose() }
     $payload = $snapshot
-    if (([IO.Path]::GetFileName($OutputPath) -ieq 'YoungCraft.exe')) {
+    $packer = 'C:\Program Files\Adobe\Acrobat DC\Acrobat\plug_ins\Preflight\UnpackTool\7za.exe'
+    if (!(Test-Path -LiteralPath $packer)) {
+        $packer = (Get-Command 7z.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    }
+    $compact = Join-Path (Split-Path -Parent $PSScriptRoot) 'Youngcraft-portable.7z'
+    $fresh = (Test-Path -LiteralPath $compact) -and
+        (Get-Item -LiteralPath $compact).LastWriteTimeUtc -ge (Get-Item -LiteralPath $PackageZip).LastWriteTimeUtc
+    if ([IO.Path]::GetFileName($OutputPath) -ieq 'YoungCraft.exe' -and ($fresh -or $packer)) {
         $root = Split-Path -Parent $PSScriptRoot
         $payload = Join-Path $root 'Youngcraft-portable.7z'
         if (!(Test-Path $payload) -or (Get-Item $PackageZip).LastWriteTimeUtc -gt (Get-Item $payload).LastWriteTimeUtc) {
-            $packer = 'C:\Program Files\Adobe\Acrobat DC\Acrobat\plug_ins\Preflight\UnpackTool\7za.exe'
-            if (!(Test-Path $packer)) { $packer = (Get-Command 7z.exe -ErrorAction Stop).Source }
             $next = "$payload.pending"
             if (Test-Path $next) { throw "File already exists: $next" }
             Push-Location $root

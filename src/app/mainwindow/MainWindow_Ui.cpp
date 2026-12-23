@@ -101,6 +101,9 @@ void MainWindow::createDocumentUi() {
     editorRows->insertWidget(editorRows->count()-1, new QLabel(QStringLiteral("<b>선택 편집</b>"), m_drawBar)); editorRows->insertLayout(editorRows->count() - 1, selectionTools); drawingButton(finishDrawing); editorRows->insertSpacing(editorRows->count()-1, 6); editorRows->insertWidget(editorRows->count() - 1, finishDrawing);
     m_drawPanels->addWidget(m_drawBar);
     m_mmBar = new QWidget(m_moleculeWorkspace); auto *mmLayout = new QVBoxLayout(m_mmBar); mmLayout->setContentsMargins(8, 3, 8, 3); auto *mmControls = new QHBoxLayout; m_mmLabel = new QLabel(m_mmBar); mmLayout->addWidget(m_mmLabel); m_mmLabel->setWordWrap(true); mmLayout->addLayout(mmControls); m_mmProgress = new QProgressBar(m_mmBar);
+    auto *stateLabel = new QLabel(m_mmBar);
+    stateLabel->setObjectName("MMStateLabel");
+    mmControls->addWidget(stateLabel);
     m_mmProgress->setObjectName(QStringLiteral("MMProgress")); m_mmProgress->setTextVisible(true); mmLayout->addWidget(m_mmProgress);
     const auto mmButton = [&](const QString &text, const QString &name, UiIcon icon) {         auto *button = new QPushButton(text, m_mmBar);         if (!name.isEmpty()) button->setObjectName(name);         makeSidebarIconButton(button, icon);         mmControls->addWidget(button);         return button;     };
     m_mmPauseButton = mmButton(QStringLiteral("일시정지"), QStringLiteral("MMPauseButton"), UiIcon::Pause); m_mmStopButton = mmButton(QStringLiteral("중단"), QStringLiteral("MMStopButton"), UiIcon::Stop); m_mmRestoreButton = mmButton(QStringLiteral("시작 구조 복원"), QString(), UiIcon::Reset); mmControls->addStretch(); m_mmPlot = new PlotWidget(m_mmBar);
@@ -129,6 +132,44 @@ void MainWindow::createDocumentUi() {
     contextSplitter->setStretchFactor(0, 0); contextSplitter->setStretchFactor(1, 1); contextSplitter->setSizes({180, 540}); m_sidebars->addWidget(contextSplitter); uiPattern::watchSidebar(m_explorerDock); m_animation = new AnimationController(m_workspace);
     connect(m_analysis, &AnalysisPanel::frequencyCycleTimeChanged, m_animation, &AnimationController::setCycleTime); connect(m_analysis, &AnalysisPanel::tddftStateInfoChanged, m_tddftWorkspaceInfo, &QLabel::setText); connectDocumentUi(); }
 void MainWindow::connectDocumentUi() {
+    m_documentConnections.push_back(connect(m_view, &QWidget::customContextMenuRequested, this,
+        [this, view = m_view](const QPoint &point) {
+            if (view != m_view) return;
+            const auto atoms = view->selection().atoms;
+            const auto bonds = view->selection().bonds;
+            QMenu menu(view);
+            menu.setObjectName("SelectionTools");
+            if (!atoms.isEmpty()) {
+                menu.addSection(tr("선택 원자 %1개").arg(atoms.size()));
+                menu.addAction(tr("원소 및 형식 전하 변경…"), this, &MainWindow::changeSelectionElement);
+                if (auto *add = findChild<QAction *>("AddHydrogensToSelection")) menu.addAction(add);
+                menu.addAction(tr("이동 / 회전…"), this, &MainWindow::manipulateSelection);
+            }
+            int bond = bonds.size() == 1 ? *bonds.begin() : -1;
+            if (atoms.size() == 2) bond = view->molecule().bondIndex(*atoms.begin(), *std::next(atoms.begin()));
+            if (bond >= 0 && bond < view->molecule().bonds.size()) {
+                const auto endpoints = view->molecule().bonds.at(bond);
+                menu.addSection(tr("결합 차수"));
+                for (int order : {1, 2, 3}) {
+                    auto *item = menu.addAction(tr("%1중 결합").arg(order));
+                    item->setCheckable(true);
+                    item->setChecked(endpoints.order == order);
+                    connect(item, &QAction::triggered, this, [this, view, endpoints, order] {
+                        if (view != m_view) return;
+                        auto edited = view->molecule();
+                        const int index = edited.bondIndex(endpoints.first, endpoints.second);
+                        if (index < 0) return;
+                        edited.bonds[index].order = order;
+                        edited.bonds[index].manual = true;
+                        commitEditedMolecule(edited, true);
+                    });
+                }
+            }
+            menu.addSeparator();
+            menu.addAction(tr("선택 삭제"), this, &MainWindow::deleteSelection);
+            menu.exec(view->mapToGlobal(point));
+        }));
+
     const auto findButton = [](QWidget *parent, const QString &name) { return parent->findChild<QPushButton *>(name); }; auto *frequencyControls=m_workspace->findChild<QWidget *>("ViewportFrequencyControls"); auto *frequencyToggle=findButton(m_workspace, "ViewportFrequencyToggle");
     auto *frequencyRestore=findButton(m_workspace, "ViewportFrequencyRestore"); auto *approach = findButton(m_workspace, QStringLiteral("ScanApproachButton")); auto *clearMeasurement = findButton(m_workspace, QStringLiteral("ClearAtomMeasurement")); auto *replaceAtom = findButton(m_drawBar, QStringLiteral("Document_replaceAtom"));
     auto *deleteAtom = findButton(m_drawBar, QStringLiteral("Document_deleteAtom")); auto *finishDrawing = findButton(m_drawBar, QStringLiteral("Document_finishDrawing")); auto *saveSpectrum = findButton(m_workspace, QStringLiteral("Document_saveSpectrum")); auto *copySpectrum = findButton(m_workspace, QStringLiteral("Document_copySpectrum"));
@@ -145,7 +186,10 @@ void MainWindow::connectDocumentUi() {
     m_documentConnections.push_back(connect(replaceAtom, &QPushButton::clicked, this, [this] { auto ids=m_view->selection().atoms;if(ids.isEmpty()&&m_view->selectedAtom()>=0)ids.insert(m_view->selectedAtom()); if(ids.isEmpty())return;auto edited=m_view->molecule();auto state=drawState();
         MoleculeEditController::replace(edited,ids,state.element,state.formalCharge);commitEditedMolecule(edited,true); })); onClick(deleteAtom, &MainWindow::deleteSelection); m_documentConnections.push_back(connect(finishDrawing, &QPushButton::clicked, this, [this] { setDrawingMode(false); }));
     m_documentConnections.push_back(connect(m_mmPauseButton, &QPushButton::clicked, this, [this] { if (m_mmState == MMState::Running || m_mmState == MMState::Starting) m_mmState = MMState::Paused; else if (m_mmState == MMState::Paused) m_mmState = m_mmField.isEmpty() ? MMState::Starting : MMState::Running;
-        const bool paused = m_mmState == MMState::Paused; setSidebarButtonIcon(m_mmPauseButton, paused ? UiIcon::Play : UiIcon::Pause, paused ? QStringLiteral("재개") : QStringLiteral("일시정지")); if (!paused && !m_mmDeferredFallback.isEmpty()) { m_mmOutput.prepend(m_mmDeferredFallback); m_mmDeferredFallback.clear(); handleMMOutput();
+        const bool paused = m_mmState == MMState::Paused;
+        if (auto *label = m_mmBar->findChild<QLabel *>("MMStateLabel"))
+            label->setText(paused ? tr("Ⅱ 일시정지") : tr("▶ 진행 중"));
+        setSidebarButtonIcon(m_mmPauseButton, paused ? UiIcon::Play : UiIcon::Pause, paused ? QStringLiteral("재개") : QStringLiteral("일시정지")); if (!paused && !m_mmDeferredFallback.isEmpty()) { m_mmOutput.prepend(m_mmDeferredFallback); m_mmDeferredFallback.clear(); handleMMOutput();
         } else scheduleMMStep(); })); m_documentConnections.push_back(connect(m_mmStopButton, &QPushButton::clicked, this, [this] { if (m_mmProcess) stopMMOptimization(QStringLiteral("MM 최적화를 중단했습니다.")); else m_mmBar->hide(); }));
     m_documentConnections.push_back(connect(m_mmRestoreButton, &QPushButton::clicked, this, [this] { if (m_mmProcess) stopMMOptimization(QStringLiteral("MM 최적화를 중단했습니다.")); if (m_mmOriginalCoords.size() != m_view->molecule().atoms.size()) return; m_view->setCoordinates(m_mmOriginalCoords); commitEditedMolecule(m_view->molecule(), false);
         setStatus(QStringLiteral("MM 시작 전 구조를 복원했습니다.")); })); m_documentConnections.push_back(connect(saveSpectrum, &QPushButton::clicked, this, [this] { m_tddftWorkspacePlot->showExportDialog(); }));
