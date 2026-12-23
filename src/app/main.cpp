@@ -8,12 +8,14 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QTimer>
+#include <QSettings>
 #include <utility>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
 
 #include <QApplication>
+#include <QAction>
 #include <QCoreApplication>
 #include <QIcon>
 #include <QSurfaceFormat>
@@ -88,6 +90,9 @@ int main(int argc, char *argv[]) {
         QTimer::singleShot(0, initial, [] { youngcraft::GaussianConnection::instance()->connectNow(); });
         // Show the receiving window before parsing initial arguments.
         QTimer::singleShot(0, initial, [initial, paths, &pendingRequests, &instance] {
+            if (paths.isEmpty() && pendingRequests.isEmpty() && QSettings().value("session/auto", false).toBool()) {
+                if (auto *restore = initial->findChild<QAction *>("RestoreLastWorkspace")) restore->trigger();
+            }
             for (const auto &path : paths) initial->openFile(path);
             const auto requests = std::exchange(pendingRequests, {});
             for(const auto &request:requests)instance.openRequested(request.first,request.second);

@@ -69,7 +69,23 @@ bool MainWindow::isTextInputFocused() const {
 void MainWindow::closeEvent(QCloseEvent *event) {
     QSettings settings;
     settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
-    settings.setValue(QStringLiteral("window/sidebarPanelState"), saveState());
+    const auto focusState = property("beforeFocusLayout").toByteArray();
+    settings.setValue("window/sidebarPanelState", focusState.isEmpty() ? saveState() : focusState);
+    settings.remove("session/last");
+    if (m_view && QFileInfo(m_currentFile).isFile() && !m_data.molecule.atoms.isEmpty()) {
+        const auto camera = m_view->cameraState();
+        settings.beginGroup("session/last");
+        settings.setValue("file", m_currentFile);
+        settings.setValue("rotation", QVariant::fromValue(camera.rotation));
+        settings.setValue("offset", QVariant::fromValue(camera.centerOffset));
+        settings.setValue("distance", camera.distance);
+        settings.setValue("scale", camera.orthoScale);
+        settings.setValue("perspective", camera.perspective);
+        settings.setValue("fov", camera.perspectiveFov);
+        settings.setValue("frame", m_currentFrame);
+        settings.setValue("tab", m_analysis->currentTab());
+        settings.endGroup();
+    }
     StyleManager::save(m_style);
     if (isVisible() && testAttribute(Qt::WA_DeleteOnClose)) {
         if (lastClosedWindow) lastClosedWindow->deleteLater();

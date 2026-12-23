@@ -52,6 +52,8 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QMenuBar>
+#include <QMenu>
+#include <iterator>
 #include <QPushButton>
 #include <QProgressBar>
 #include <QSettings>
@@ -482,6 +484,9 @@ void MainWindow::createDocumentUi() {
     m_mmPauseButton = new QPushButton(QStringLiteral("일시정지"), m_mmBar);
     m_mmPauseButton->setObjectName(QStringLiteral("MMPauseButton"));
     makeSidebarIconButton(m_mmPauseButton, UiIcon::Pause);
+    auto *stateLabel = new QLabel(m_mmBar);
+    stateLabel->setObjectName("MMStateLabel");
+    mmControls->addWidget(stateLabel);
     mmControls->addWidget(m_mmPauseButton);
     m_mmStopButton = new QPushButton(QStringLiteral("중단"), m_mmBar);
     m_mmStopButton->setObjectName(QStringLiteral("MMStopButton"));
@@ -628,6 +633,44 @@ void MainWindow::createDocumentUi() {
 }
 
 void MainWindow::connectDocumentUi() {
+    m_documentConnections.push_back(connect(m_view, &QWidget::customContextMenuRequested, this,
+        [this, view = m_view](const QPoint &point) {
+            if (view != m_view) return;
+            const auto atoms = view->selection().atoms;
+            const auto bonds = view->selection().bonds;
+            QMenu menu(view);
+            menu.setObjectName("SelectionTools");
+            if (!atoms.isEmpty()) {
+                menu.addSection(tr("선택 원자 %1개").arg(atoms.size()));
+                menu.addAction(tr("원소 및 형식 전하 변경…"), this, &MainWindow::changeSelectionElement);
+                if (auto *add = findChild<QAction *>("AddHydrogensToSelection")) menu.addAction(add);
+                menu.addAction(tr("이동 / 회전…"), this, &MainWindow::manipulateSelection);
+            }
+            int bond = bonds.size() == 1 ? *bonds.begin() : -1;
+            if (atoms.size() == 2) bond = view->molecule().bondIndex(*atoms.begin(), *std::next(atoms.begin()));
+            if (bond >= 0 && bond < view->molecule().bonds.size()) {
+                const auto endpoints = view->molecule().bonds.at(bond);
+                menu.addSection(tr("결합 차수"));
+                for (int order : {1, 2, 3}) {
+                    auto *item = menu.addAction(tr("%1중 결합").arg(order));
+                    item->setCheckable(true);
+                    item->setChecked(endpoints.order == order);
+                    connect(item, &QAction::triggered, this, [this, view, endpoints, order] {
+                        if (view != m_view) return;
+                        auto edited = view->molecule();
+                        const int index = edited.bondIndex(endpoints.first, endpoints.second);
+                        if (index < 0) return;
+                        edited.bonds[index].order = order;
+                        edited.bonds[index].manual = true;
+                        commitEditedMolecule(edited, true);
+                    });
+                }
+            }
+            menu.addSeparator();
+            menu.addAction(tr("선택 삭제"), this, &MainWindow::deleteSelection);
+            menu.exec(view->mapToGlobal(point));
+        }));
+
     auto *frequencyControls=m_workspace->findChild<QWidget *>("ViewportFrequencyControls");
     auto *frequencyToggle=m_workspace->findChild<QPushButton *>("ViewportFrequencyToggle");
     auto *frequencyRestore=m_workspace->findChild<QPushButton *>("ViewportFrequencyRestore");
@@ -686,6 +729,7 @@ void MainWindow::connectDocumentUi() {
         if (m_mmState == MMState::Running || m_mmState == MMState::Starting) m_mmState = MMState::Paused;
         else if (m_mmState == MMState::Paused) m_mmState = m_mmField.isEmpty() ? MMState::Starting : MMState::Running;
         const bool paused = m_mmState == MMState::Paused;
+        m_mmBar->findChild<QLabel *>("MMStateLabel")->setText(paused ? tr("Ⅱ 일시정지") : tr("▶ 진행 중"));
         setSidebarButtonIcon(m_mmPauseButton, paused ? UiIcon::Play : UiIcon::Pause,
                              paused ? QStringLiteral("재개") : QStringLiteral("일시정지"));
         if (!paused && !m_mmDeferredFallback.isEmpty()) {

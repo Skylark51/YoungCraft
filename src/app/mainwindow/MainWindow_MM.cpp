@@ -290,6 +290,7 @@ void MainWindow::runMMOptimization(const QString &field, int steps, bool retainB
     m_mmStep = 0;
     m_mmField.clear();
     m_mmState = MMState::Starting;
+    m_mmBar->findChild<QLabel *>("MMStateLabel")->setText(tr("초기화 중"));
     m_mmStepPending = false;
     m_mmOutput.clear();
     m_mmDeferredFallback.clear();
@@ -475,7 +476,11 @@ void MainWindow::handleMMOutput() {
             .arg(type == QStringLiteral("done") ?
                  (result.value(QStringLiteral("converged")).toBool() ? QStringLiteral("수렴") : QStringLiteral("최대 단계"))
                  : QStringLiteral("진행 중")));
-        if (result.value(QStringLiteral("converged")).toBool() || iteration >= m_mmMaximum) {
+        const bool converged = result.value("converged").toBool();
+        const QString stateText = converged ? tr("✓ 수렴") : iteration >= m_mmMaximum ? tr("완료")
+            : m_mmState == MMState::Paused ? tr("Ⅱ 일시정지") : tr("▶ 진행 중");
+        m_mmBar->findChild<QLabel *>("MMStateLabel")->setText(stateText);
+        if (converged || iteration >= m_mmMaximum) {
             m_mmFinalMessage = result.value(QStringLiteral("converged")).toBool()
                 ? QStringLiteral("MM 최적화 수렴: %1단계").arg(iteration)
                 : QStringLiteral("MM 최대 단계 %1에 도달했습니다.").arg(iteration);
@@ -503,12 +508,15 @@ void MainWindow::scheduleMMStep() {
 
 void MainWindow::failMMOptimization(const QString &message) {
     m_mmState = MMState::Failed;
+    m_mmBar->findChild<QLabel *>("MMStateLabel")->setText(tr("오류"));
     stopMMOptimization(message);
 }
 
 void MainWindow::stopMMOptimization(const QString &message) {
     if (!m_mmProcess) return;
     if (m_mmState != MMState::Finished && m_mmState != MMState::Failed) m_mmState = MMState::Stopping;
+    if (m_mmState == MMState::Stopping)
+        m_mmBar->findChild<QLabel *>("MMStateLabel")->setText(tr("중단됨"));
     QProcess *process = m_mmProcess;
     m_mmProcess = nullptr;
     m_mmStepPending = false;

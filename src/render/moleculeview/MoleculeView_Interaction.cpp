@@ -223,6 +223,16 @@ void MoleculeView::mouseReleaseEvent(QMouseEvent *event) {
         m_selection.clear();setSelectedAtom(-1);setGeometrySelection({});emit atomPicked(-1);
         if(m_drawingMode)setDrawingArmed(false);
     }
+    else if (event->button() == Qt::RightButton && !m_dragging && !m_drawingMode && !m_bondCentric) {
+        if (atom < 0 || !m_selection.atoms.contains(atom)) {
+            m_selection.clear();
+            if (atom >= 0) m_selection.atoms.insert(atom);
+            if (bond >= 0) m_selection.bonds.insert(bond);
+        }
+        setSelectedAtom(atom);
+        emit atomSelectionChanged();
+        emit customContextMenuRequested(event->pos());
+    }
     else if(m_drawingMode&&m_drawingErase&&event->button()==Qt::LeftButton){
         if(!m_dragging&&!add&&!toggle&&(atom>=0||bond>=0))emit deleteRequested(atom,bond);
     }
