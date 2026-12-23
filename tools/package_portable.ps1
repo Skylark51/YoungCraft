@@ -8,6 +8,7 @@ param(
     [string]$Python = 'python',
     [string]$MmRuntimeDir = '',
     [string]$ApplicationPath = '',
+    [string]$PrebuiltQtRoot = '',
     [switch]$DesktopUpdate,
     [switch]$ReuseMmRuntime,
     [switch]$InitializeCiPackageDirectories
@@ -45,19 +46,25 @@ if (-not $actualDist.Equals($expectedDist, [StringComparison]::OrdinalIgnoreCase
     throw "배포 대상은 프로젝트의 dist 폴더여야 합니다: $actualDist"
 }
 
-$cache = Join-Path $BuildDir 'CMakeCache.txt'
-if (-not (Test-Path -LiteralPath $cache)) { throw "CMake build cache가 없습니다: $cache" }
-$qtLine = Get-Content -LiteralPath $cache -Encoding UTF8 | Where-Object { $_ -match '^Qt6_DIR:[^=]+=' } | Select-Object -First 1
-if (-not $qtLine) { throw 'Qt6_DIR을 CMakeCache에서 찾지 못했습니다.' }
-$qtCmakeDir = ($qtLine -split '=', 2)[1]
-$qtRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $qtCmakeDir))
-$windeployqt = Join-Path $qtRoot 'bin/windeployqt.exe'
-if (-not (Test-Path -LiteralPath $windeployqt)) { throw "windeployqt가 없습니다: $windeployqt" }
+if ($PrebuiltQtRoot) {
+    if (-not $ApplicationPath) { throw 'Prebuilt packaging requires ApplicationPath.' }
+    $windeployqt = Join-Path $PrebuiltQtRoot 'bin/windeployqt.exe'
+    if (-not (Test-Path -LiteralPath $windeployqt)) { throw 'Qt deployment tool missing.' }
+} else {
+    $cache = Join-Path $BuildDir 'CMakeCache.txt'
+    if (-not (Test-Path -LiteralPath $cache)) { throw "CMake build cache가 없습니다: $cache" }
+    $qtLine = Get-Content -LiteralPath $cache -Encoding UTF8 | Where-Object { $_ -match '^Qt6_DIR:[^=]+=' } | Select-Object -First 1
+    if (-not $qtLine) { throw 'Qt6_DIR을 CMakeCache에서 찾지 못했습니다.' }
+    $qtCmakeDir = ($qtLine -split '=', 2)[1]
+    $qtRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $qtCmakeDir))
+    $windeployqt = Join-Path $qtRoot 'bin/windeployqt.exe'
+    if (-not (Test-Path -LiteralPath $windeployqt)) { throw "windeployqt가 없습니다: $windeployqt" }
 
-$cmakeLine = Get-Content -LiteralPath $cache -Encoding UTF8 | Where-Object { $_ -match '^CMAKE_COMMAND:INTERNAL=' } | Select-Object -First 1
-$cmake = if ($cmakeLine) { ($cmakeLine -split '=', 2)[1] } else { 'cmake' }
-$buildExit = Invoke-YoungcraftNative -FilePath $cmake -Arguments @("--build", $BuildDir, "--config", "Release", "--target", "Youngcraft")
-if ($buildExit -ne 0) { throw "Release 빌드 실패: $buildExit" }
+    $cmakeLine = Get-Content -LiteralPath $cache -Encoding UTF8 | Where-Object { $_ -match '^CMAKE_COMMAND:INTERNAL=' } | Select-Object -First 1
+    $cmake = if ($cmakeLine) { ($cmakeLine -split '=', 2)[1] } else { 'cmake' }
+    $buildExit = Invoke-YoungcraftNative -FilePath $cmake -Arguments @("--build", $BuildDir, "--config", "Release", "--target", "Youngcraft")
+    if ($buildExit -ne 0) { throw "Release 빌드 실패: $buildExit" }
+}
 $application = if ($ApplicationPath) {
     [IO.Path]::GetFullPath($ApplicationPath)
 } else {

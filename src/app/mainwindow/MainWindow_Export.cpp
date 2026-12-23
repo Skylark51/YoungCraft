@@ -206,6 +206,15 @@ void MainWindow::saveImage() {
     transparentControl->setObjectName(QStringLiteral("ImageSaveTransparent"));
     transparentControl->setChecked(true);
     transparentControl->setToolTip(QStringLiteral("PNG·GIF·TIFF·WebP에서 사용할 수 있습니다."));
+    auto *preset = new QComboBox(options);
+    preset->setObjectName("PublicationPreset");
+    preset->addItems({tr("현재 화면 스타일"), tr("논문 · 흰 배경 · 원소 기호"),
+                      tr("논문 · 투명 배경 · 구조만"), tr("발표 · 흰 배경 · 원자 번호")});
+    connect(preset, &QComboBox::currentIndexChanged, options, [=](int index) {
+        longEdgeControl->setValue(index == 0 ? 3000 : index == 3 ? 1920 : 4096);
+        transparentControl->setChecked(index == 0 || index == 2);
+    });
+    form->addRow(tr("출력 프리셋"), preset);
     form->addRow(QStringLiteral("그림 크기"), longEdgeControl);
     form->addRow(transparentControl);
     if (auto *grid = qobject_cast<QGridLayout *>(dialog.layout()))
@@ -231,7 +240,20 @@ void MainWindow::saveImage() {
         (suffix=="png"||suffix=="gif"||suffix=="tif"||suffix=="tiff"||suffix=="webp");
     QString error;
     const auto pixels = m_view->size().scaled(longEdge, longEdge, Qt::KeepAspectRatio);
+    const auto original = m_view->style();
+    const int mode = preset->currentIndex();
+    if (mode) {
+        auto print = original;
+        print.background = Qt::white;
+        print.labelColor = Qt::black;
+        print.showAxes = false;
+        print.showLabels = mode == 3;
+        print.showElementSymbols = mode == 1;
+        print.showProperties = false;
+        m_view->setStyle(print);
+    }
     const auto image = m_view->imageAtSize(pixels, transparent);
+    if (mode) m_view->setStyle(original);
     if (image.isNull()) { QMessageBox::warning(this, QStringLiteral("그림 저장 실패"), QStringLiteral("이 해상도로 렌더링할 수 없습니다. 픽셀 수를 줄여주세요.")); return; }
     if (ImageExporter::saveImage(image, path, 1, transparent, &error)) setStatus((suffix=="gif"?QStringLiteral("그림 저장 완료: %1 (%2 × %3 px)"):QStringLiteral("그림 저장 완료: %1 (%2 × %3 px, 600 dpi)")).arg(path).arg(image.width()).arg(image.height()));
     else QMessageBox::warning(this, QStringLiteral("그림 저장 실패"), error);
