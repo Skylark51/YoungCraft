@@ -3374,6 +3374,10 @@ void SmokeTest::startupSplashShowsAndCloses() {
 void SmokeTest::mainWindowStartsWithKoreanUi() {
     MainWindow window;
     window.show();
+    auto *paste = window.findChild<QPlainTextEdit *>("CoordinatePasteInput");
+    QVERIFY(paste && paste->isVisible() && !paste->isReadOnly());
+    QTRY_VERIFY(window.screen()->availableGeometry().contains(window.frameGeometry()));
+    qInfo() << window.screen()->availableGeometry() << window.frameGeometry() << paste->size();
     QVERIFY(window.windowTitle().contains(QStringLiteral("Youngcraft")));
     QVERIFY(!window.menuBar()->actions().isEmpty());
     auto *geometryBar=window.findChild<GeometryMeasureBar *>(QStringLiteral("GeometryMeasureBar"));QVERIFY(geometryBar);QVERIFY(!geometryBar->isVisible());QAction *geometryAction=nullptr;for(QAction *menuAction:window.menuBar()->actions()){if(!menuAction->menu())continue;for(QAction *action:menuAction->menu()->actions())if(action->text()==QStringLiteral("구조 파라미터(거리/각/이면각) 표시"))geometryAction=action;}QVERIFY(geometryAction);geometryAction->trigger();QVERIFY(geometryBar->isVisible());QVERIFY(geometryAction->isChecked());geometryAction->trigger();QVERIFY(!geometryBar->isVisible());

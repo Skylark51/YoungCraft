@@ -124,8 +124,8 @@ bool AnalysisPanel::hasTabData(int index) const {
     switch (index) {
     case 0:
         return !m_data.molecule.isEmpty() || !m_data.frames.isEmpty() || hasTabData(4);
-    case 5:
-    case 7: return !m_data.molecule.isEmpty() || !m_data.frames.isEmpty();
+    case 5: return !m_data.molecule.isEmpty() || !m_data.frames.isEmpty();
+    case 7: return true; // XYZ paste is also available in an empty window.
     case 1: return !m_data.frequencies.isEmpty() || hasRouteKeyword(m_data.route, QStringLiteral("freq"));
     case 2: return m_data.scanDetected || !m_data.scanPoints.isEmpty() || hasRouteKeyword(m_data.route, QStringLiteral("scan"));
     case 3: return !m_data.ircPoints.isEmpty() || hasRouteKeyword(m_data.route, QStringLiteral("irc"));
