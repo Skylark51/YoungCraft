@@ -3376,8 +3376,39 @@ void SmokeTest::mainWindowStartsWithKoreanUi() {
     window.show();
     auto *paste = window.findChild<QPlainTextEdit *>("CoordinatePasteInput");
     QVERIFY(paste && paste->isVisible() && !paste->isReadOnly());
+    QTest::qWait(80);
+    qInfo() << "screen/frame/minimum hint" << window.screen()->availableGeometry()
+            << window.frameGeometry() << window.minimumSizeHint();
     QTRY_VERIFY(window.screen()->availableGeometry().contains(window.frameGeometry()));
     qInfo() << window.screen()->availableGeometry() << window.frameGeometry() << paste->size();
+    auto *left = window.findChild<QToolButton *>("ResultExplorerDockToggle");
+    auto *right = window.findChild<QToolButton *>("StructureToolsDockToggle");
+    auto *reset = window.findChild<QAction *>("ResetWindowLayout");
+    QVERIFY(left && right && reset);
+    left->click();
+    QVERIFY(!window.m_explorerDock->isVisible());
+    const bool wasVisible = window.m_structureDock->isVisible();
+    right->click();
+    QCOMPARE(window.m_structureDock->isVisible(), !wasVisible);
+    reset->trigger();
+    QTest::qWait(40);
+    QVERIFY(paste->isVisible());
+    QVERIFY(window.screen()->availableGeometry().contains(window.frameGeometry()));
+    paste->setPlainText("\nH 0 0 0\nbad");
+    window.findChild<QPushButton *>("RenderPastedXYZ")->click();
+    QCOMPARE(paste->extraSelections().size(), 1);
+    QCOMPARE(paste->textCursor().blockNumber(), 2);
+    paste->clear();
+    QVERIFY(paste->extraSelections().isEmpty());
+    if (QGuiApplication::platformName()=="offscreen") {
+        auto *panel = window.m_analysis;
+        disconnect(panel, &AnalysisPanel::coordinateImportRequested, &window, nullptr);
+        QSignalSpy imported(panel, &AnalysisPanel::coordinateImportRequested);
+        QApplication::clipboard()->setText("O 0 0 0");
+        window.setFocus();
+        QTest::keyClick(&window, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(imported.count(), 1);
+    }
     QVERIFY(window.windowTitle().contains(QStringLiteral("Youngcraft")));
     QVERIFY(!window.menuBar()->actions().isEmpty());
     auto *geometryBar=window.findChild<GeometryMeasureBar *>(QStringLiteral("GeometryMeasureBar"));QVERIFY(geometryBar);QVERIFY(!geometryBar->isVisible());QAction *geometryAction=nullptr;for(QAction *menuAction:window.menuBar()->actions()){if(!menuAction->menu())continue;for(QAction *action:menuAction->menu()->actions())if(action->text()==QStringLiteral("구조 파라미터(거리/각/이면각) 표시"))geometryAction=action;}QVERIFY(geometryAction);geometryAction->trigger();QVERIFY(geometryBar->isVisible());QVERIFY(geometryAction->isChecked());geometryAction->trigger();QVERIFY(!geometryBar->isVisible());

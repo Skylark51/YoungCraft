@@ -1,4 +1,6 @@
 #include "app/MainWindow.h"
+#include "ui/AnalysisPanel.h"
+#include <QDockWidget>
 #include "analysis/AnalysisEngine.h"
 #include <algorithm>
 #include "model/StructureTools.h"
@@ -77,6 +79,20 @@ void MainWindow::copyStructureFragment() {
 void MainWindow::pasteStructureFragment() {
     if (isTextInputFocused()) { if(auto *line=qobject_cast<QLineEdit *>(QApplication::focusWidget()))line->paste();else if(auto *plain=qobject_cast<QPlainTextEdit *>(QApplication::focusWidget()))plain->paste();else if(auto *rich=qobject_cast<QTextEdit *>(QApplication::focusWidget()))rich->paste();return; }
     const auto *mime = QApplication::clipboard()->mimeData();
+    if (m_activeDocument == m_emptyDocument && mime && !mime->hasFormat(fragmentMime)
+        && mime->hasText() && !mime->text().trimmed().isEmpty()) {
+        const auto text = mime->text();
+        m_explorerDock->show();
+        m_analysis->setCurrentTab(7);
+        auto *editor = m_analysis->findChild<QPlainTextEdit *>("CoordinatePasteInput");
+        auto *render = m_analysis->findChild<QPushButton *>("RenderPastedXYZ");
+        if (editor && render) {
+            editor->selectAll();
+            editor->insertPlainText(text);
+            render->click();
+            return;
+        }
+    }
     if (!mime || !mime->hasFormat(fragmentMime)) { setStatus(QStringLiteral("클립보드에 Youngcraft molecule fragment이 없습니다. 선택 fragment을 먼저 복사하세요.")); return; }
     Molecule fragment; QString error;
     if (!StructureTools::decode(mime->data(fragmentMime),fragment,&error)) { setStatus(error); return; }
