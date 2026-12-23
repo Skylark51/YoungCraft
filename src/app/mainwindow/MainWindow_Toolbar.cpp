@@ -160,7 +160,8 @@ public:
             if (!qobject_cast<QWidgetAction *>(old.wrapper))
                 connect(wrapper, &QAction::triggered, operation, &QAction::trigger);
             const auto name = operation->objectName();
-            const bool primary = name == "NewStructure" || name == "OpenStructureFile" ||
+            const bool primary = name == "ToolbarPanels" || name == "ToolbarTheme" ||
+                name == "NewStructure" || name == "OpenStructureFile" ||
                 name == "ToggleDrawingTools" || name == "MMOptimizationAction" || name == "QMOptimizationAction";
             const bool secondary = name == "DetailedAnalysisAction" || name == "OpenMechanismAnimation" ||
                 name == "ToggleOutputSource" || name == "ApplicationSettingsAction" || name == "YoungcraftHelpAction";
@@ -274,6 +275,24 @@ QIcon actionIcon(int id, const QColor &ink=QColor("#2874b8")) {
     p.setPen(QPen(ink,2,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
     p.setBrush(Qt::NoBrush);
     switch(id) {
+    case 37: {
+        QPainterPath palette;
+        palette.moveTo(16, 29);
+        palette.cubicTo(-2, 29, -2, 3, 16, 3);
+        palette.cubicTo(32, 3, 34, 23, 23, 21);
+        palette.cubicTo(14, 19, 24, 29, 16, 29);
+        p.drawPath(palette);
+        p.setPen(Qt::NoPen);
+        const auto paint = [&p](int x, int y, QColor color) {
+            p.setBrush(color);
+            p.drawEllipse(QPointF(x, y), 2.6, 2.6);
+        };
+        paint(9, 18, QColor("#3296df"));
+        paint(11, 11, QColor("#19b992"));
+        paint(18, 9, QColor("#efad23"));
+        paint(24, 14, QColor("#ed6476"));
+        break;
+    }
     case 36:
         p.setBrush(ink);p.setPen(Qt::NoPen);
         for (int x : {7,16,25}) p.drawEllipse(QPointF(x,16),2,2);
@@ -721,6 +740,8 @@ void MainWindow::createToolBar() {
     panels->menu()->addAction(m_structureDock->toggleViewAction());
     panels->menu()->addSeparator();
     panels->menu()->addAction(navigator);
+    auto *themePicker = addPopup(QStringLiteral("테마"), QStringLiteral("ToolbarTheme"), 37);
+    themePicker->setToolTip(QStringLiteral("테마 변경 · 팔레트, 사용자 지정, 문양"));
     detailMenu->addSeparator();
     detailMenu->addMenu(m_analysisMenu);
     openButton->defaultAction()->setIconText(QStringLiteral("열기"));
@@ -742,7 +763,7 @@ void MainWindow::createToolBar() {
         orbitalMenu->menuAction(), detail, nullptr,
         findChild<QAction *>(QStringLiteral("CopyStructureImage")), saveImage,
         findChild<QAction *>(QStringLiteral("OpenMechanismAnimation")), nullptr,
-        panels, output, findChild<QAction *>(QStringLiteral("ApplicationSettingsAction")), help
+        panels, themePicker, output, findChild<QAction *>(QStringLiteral("ApplicationSettingsAction")), help
     });
 
     auto *displayPage = m_structureTabs->widget(0);
@@ -1153,7 +1174,7 @@ void MainWindow::createToolBar() {
     connect(themeGroup, &QActionGroup::triggered, this, [applyTheme](QAction *action) {
         applyTheme(action->data().toInt());
     });
-    themeMenu->addAction(QStringLiteral("테마 사용자 지정..."),this,[this,applyTheme,themes] {
+    auto *customizeTheme = themeMenu->addAction(QStringLiteral("테마 사용자 지정..."),this,[this,applyTheme,themes] {
         QDialog dialog(this);
         dialog.setWindowTitle(QStringLiteral("테마 사용자 지정"));
         dialog.setObjectName(QStringLiteral("CustomThemeEditor"));
@@ -1302,6 +1323,13 @@ void MainWindow::createToolBar() {
     connect(patternGroup, &QActionGroup::triggered, this, [applyPattern](QAction *action) {
         applyPattern(action->isChecked() ? action->data().toInt() : -1);
     });
+    auto *pickerMenu = themePicker->menu();
+    pickerMenu->setToolTipsVisible(true);
+    pickerMenu->addActions(paletteMenu->actions());
+    pickerMenu->addSeparator();
+    pickerMenu->addAction(customizeTheme);
+    pickerMenu->addMenu(patternMenu);
+
     applyTheme(QSettings().value(QStringLiteral("ui/theme"), 8).toInt());
     if (property("appPattern").toInt() >= 0) applyPattern(property("appPattern").toInt());
     updatePanelActions();
